@@ -287,11 +287,19 @@ window.addEventListener('mousemove', (e) => {
 });
 
 // --- Pill & Navigation events ---
-pillBar.addEventListener('click', () => setExpanded(!expanded));
+// Opening the island jumps straight to what is waiting: agent request first, then new alerts
+function toggleFromPill() {
+  if (!expanded) {
+    if (pendingPermissions.length > 0) switchTab('agents');
+    else if (unreadNotifs > 0) switchTab('notifs');
+  }
+  setExpanded(!expanded);
+}
+pillBar.addEventListener('click', toggleFromPill);
 pillBar.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
-    setExpanded(!expanded);
+    toggleFromPill();
   }
 });
 
