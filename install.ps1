@@ -18,6 +18,7 @@ $dest = Join-Path $env:TEMP $asset.name
 Write-Host "Baixando $($asset.name)..."
 $dl = $headers.Clone(); $dl['Accept'] = 'application/octet-stream'
 Invoke-WebRequest -Headers $dl -Uri $asset.url -OutFile $dest -UseBasicParsing
+Unblock-File -Path $dest -ErrorAction SilentlyContinue
 
 Write-Host 'Instalando...'
 Start-Process -FilePath $dest -ArgumentList '/S' -Wait
