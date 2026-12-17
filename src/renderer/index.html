@@ -9,6 +9,7 @@
 </head>
 <body>
   <div id="island" class="island collapsed" data-mood="idle" data-coat="white">
+    <div class="glow" aria-hidden="true"></div>
     <!-- Top Compact Pill Header (always visible) -->
     <div id="pill-bar" class="pill-bar" role="button" tabindex="0" aria-label="Expandir ou recolher Tiggo">
       <div class="tiggo-wrap" id="tiggo-wrap" title="Tiggo (inspirado no Coucou)">
@@ -56,7 +57,7 @@
 
       <div class="pill-status">
         <span id="pill-title" class="pill-title">Tiggo</span>
-        <span id="pill-sub" class="pill-sub">Pronto • arraste ou clique</span>
+        <span id="pill-sub" class="pill-sub"></span>
       </div>
 
       <div class="pill-right">
@@ -70,27 +71,94 @@
 
     <!-- Expanded Workspace -->
     <div id="expanded-body" class="expanded-body">
-      <!-- Navigation Tabs -->
-      <nav class="tabs" role="tablist">
-        <button class="tab active" data-tab="notifs" role="tab">Alertas</button>
-        <button class="tab" data-tab="agents" role="tab">Agentes</button>
-        <button class="tab" data-tab="media" role="tab">Música</button>
-        <button class="tab" data-tab="focus" role="tab">Foco</button>
-        <button class="tab" data-tab="voice" role="tab">Voz</button>
-        <button class="tab" data-tab="files" role="tab">Arquivos</button>
-        <button class="tab" data-tab="lan" role="tab">Sync</button>
-      </nav>
+      <header class="x-head">
+        <nav class="tabs" role="tablist" aria-label="Telas do Tiggo">
+          <button class="tab active" data-tab="home" role="tab" title="Início"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></button>
+          <button class="tab" data-tab="agents" role="tab" title="Agentes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg><span class="tab-dot hidden" id="tab-dot-agents"></span></button>
+          <button class="tab" data-tab="notifs" role="tab" title="Alertas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span class="tab-dot hidden" id="tab-dot-notifs"></span></button>
+          <button class="tab" data-tab="media" role="tab" title="Música"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg></button>
+          <button class="tab" data-tab="tools" role="tab" title="Voz e arquivos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg></button>
+          <button class="tab" data-tab="settings" role="tab" title="Ajustes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+        </nav>
+        <div class="head-actions">
+          <button id="btn-pin" class="icon-ghost" title="Fixar aberta"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/></svg></button>
+          <button id="btn-collapse" class="icon-ghost" title="Recolher (Esc)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 14.5L12 9l5.5 5.5"/></svg></button>
+        </div>
+      </header>
 
-      <!-- Inline Toast Notification -->
       <div id="toast" class="toast hidden"></div>
 
-      <!-- TAB 0: NOTIFICATIONS (WhatsApp, Email, Apps) -->
-      <section class="panel active" id="panel-notifs">
-        <div class="notif-toolbar">
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-notif-mirror" checked />
-            <span>Espelhar no Hackintosh</span>
-          </label>
+      <!-- HOME -->
+      <section class="panel active" id="panel-home">
+        <div class="grid">
+          <div class="card card-media" id="home-media">
+            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg> Tocando</div>
+            <div class="home-track" id="home-track">Nada tocando</div>
+            <div class="home-artist" id="home-artist">Spotify, YouTube ou Apple Music</div>
+            <div class="media-controls">
+              <button class="round-btn" data-media="prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" class="ic fill"><path d="M7 6v12M18 6.5v11l-8-5.5z"/></svg></button>
+              <button class="round-btn solid" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+              <button class="round-btn" data-media="next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
+            </div>
+          </div>
+
+          <div class="card card-focus">
+            <div class="card-label">Foco</div>
+            <div class="ring-wrap">
+              <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="ring-track" cx="32" cy="32" r="27"/>
+                <circle class="ring-fill" id="focus-ring" cx="32" cy="32" r="27"/>
+              </svg>
+              <div id="focus-timer" class="ring-time">25:00</div>
+            </div>
+            <div class="btn-row">
+              <button id="btn-focus-toggle" class="btn primary sm">Iniciar</button>
+              <button id="btn-focus-reset" class="btn ghost sm">Zerar</button>
+            </div>
+          </div>
+
+          <div class="card card-water">
+            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg> Água</div>
+            <div class="water-count"><span id="water-today">0</span><span class="water-goal">de <span id="water-goal">8</span> copos</span></div>
+            <div class="water-dots" id="water-dots"></div>
+            <div class="btn-row">
+              <button id="btn-water-add" class="btn primary sm">Bebi</button>
+              <button id="btn-water-sub" class="btn ghost sm" title="Desfazer">−1</button>
+            </div>
+          </div>
+
+          <div class="card card-agents" id="home-agents">
+            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg> Agentes</div>
+            <div class="home-agents-status" id="home-agents-status">Tudo tranquilo</div>
+            <div class="home-agents-sub" id="home-agents-sub">Nenhum pedido esperando você.</div>
+            <button class="btn ghost sm" id="btn-home-agents">Abrir</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- AGENTS -->
+      <section class="panel" id="panel-agents">
+        <div id="permission-list" class="stack"></div>
+        <div id="agents-empty" class="empty-card">
+          <div class="empty-title">Nenhum pedido esperando</div>
+          <div class="empty-sub">Quando o Claude Code, o Antigravity, o Gemini CLI ou o Codex pedirem para rodar um comando, ele aparece aqui. Também chega no seu outro PC pareado.</div>
+          <div class="hook-row">
+            <select id="sel-hook-agent" class="input select" title="Agente de IA">
+              <option value="claude">Claude Code</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="gemini">Gemini CLI</option>
+              <option value="codex">Codex</option>
+            </select>
+            <button id="btn-copy-hook" class="btn primary sm">Copiar hook</button>
+            <button id="btn-sim-agent" class="btn ghost sm">Testar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- NOTIFICATIONS -->
+      <section class="panel" id="panel-notifs">
+        <div class="panel-bar">
+          <span class="panel-title">Alertas</span>
           <div class="btn-row">
             <button id="btn-notif-sim" class="btn ghost sm">Testar</button>
             <button id="btn-notif-clear" class="btn ghost sm">Limpar</button>
@@ -98,110 +166,52 @@
         </div>
         <div id="notif-list" class="stack"></div>
         <div id="notif-empty" class="empty-card">
-          <div class="empty-title">Sem notificações recentes</div>
-          <div class="empty-sub">WhatsApp, E-mail, Discord, Telegram e notificações do Windows aparecem automaticamente aqui e na pílula do Tiggo.</div>
+          <div class="empty-title">Sem alertas agora</div>
+          <div class="empty-sub">WhatsApp, e-mail, Discord, Telegram e outros avisos do Windows aparecem aqui e na ilha.</div>
         </div>
       </section>
 
-      <!-- TAB 1: AI AGENTS (Coucou style) -->
-      <section class="panel" id="panel-agents">
-        <div id="permission-list" class="stack"></div>
-        <div id="agents-empty" class="empty-card">
-          <div class="empty-title">Nenhum pedido pendente</div>
-          <div class="empty-sub">Conecte o hook do Claude Code, Antigravity, Gemini CLI ou Codex na porta local <code>:3847</code>. Pedidos também sincronizam com seu Hackintosh.</div>
-          <div class="btn-row">
-            <button id="btn-sim-agent" class="btn primary">Simular Pedido</button>
-            <select id="sel-hook-agent" class="input hook-select" title="Agente de IA">
-              <option value="claude">Claude Code</option>
-              <option value="antigravity">Antigravity</option>
-              <option value="gemini">Gemini CLI</option>
-              <option value="codex">Codex</option>
-            </select>
-            <button id="btn-copy-hook" class="btn ghost">Copiar Hook</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- TAB 2: MEDIA + LYRICS -->
+      <!-- MEDIA -->
       <section class="panel" id="panel-media">
-        <div class="media-card">
+        <div class="media-hero">
           <div class="media-info">
             <div id="media-track" class="media-track">Nada tocando agora</div>
             <div id="media-artist" class="media-artist">Spotify, YouTube ou Apple Music</div>
           </div>
           <div class="media-controls">
-            <button class="icon-btn" id="btn-media-prev" title="Anterior">⏮</button>
-            <button class="icon-btn play" id="btn-media-play" title="Play / Pause">⏯</button>
-            <button class="icon-btn" id="btn-media-next" title="Próxima">⏭</button>
+            <button class="round-btn" id="btn-media-prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" class="ic fill"><path d="M7 6v12M18 6.5v11l-8-5.5z"/></svg></button>
+            <button class="round-btn solid" id="btn-media-play" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+            <button class="round-btn" id="btn-media-next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
           </div>
         </div>
+        <div id="lyrics-box" class="lyrics-box">A letra aparece aqui quando uma música estiver tocando.</div>
         <div class="lyrics-toolbar">
-          <input id="lyrics-search-track" class="input sm" placeholder="Música (opcional)" />
-          <input id="lyrics-search-artist" class="input sm" placeholder="Artista" />
-          <button id="btn-fetch-lyrics" class="btn primary sm">Letra</button>
-        </div>
-        <div id="lyrics-box" class="lyrics-box">
-          Toque uma música ou pesquise acima para carregar a letra gratuitamente via LRCLIB.
+          <input id="lyrics-search-track" class="input" placeholder="Música" />
+          <input id="lyrics-search-artist" class="input" placeholder="Artista" />
+          <button id="btn-fetch-lyrics" class="btn ghost sm">Buscar letra</button>
         </div>
       </section>
 
-      <!-- TAB 3: FOCUS & WATER -->
-      <section class="panel" id="panel-focus">
-        <div class="split-cards">
-          <div class="mini-card">
-            <div class="mini-label">Foco / Pomodoro</div>
-            <div id="focus-timer" class="big-timer">25:00</div>
-            <div class="btn-row">
-              <button id="btn-focus-toggle" class="btn primary sm">Iniciar</button>
-              <button id="btn-focus-reset" class="btn ghost sm">Reset</button>
-            </div>
+      <!-- TOOLS: voice + files -->
+      <section class="panel" id="panel-tools">
+        <div class="card voice-card">
+          <div class="voice-head">
+            <button id="btn-voice-rec" class="btn primary sm"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg> <span id="voice-btn-label">Ditar</span></button>
+            <span id="voice-status" class="muted">Ctrl+Shift+Espaço · pt-BR</span>
+            <label class="switch-label"><input type="checkbox" id="chk-voice-autopaste" checked /><span>Colar sozinho</span></label>
           </div>
-          <div class="mini-card">
-            <div class="mini-label">Hidratação Hoje</div>
-            <div class="water-count"><span id="water-today">0</span><span class="water-goal">/<span id="water-goal">8</span> copos</span></div>
-            <div class="btn-row">
-              <button id="btn-water-add" class="btn primary sm">+1 Copo 💧</button>
-              <button id="btn-water-sub" class="btn ghost sm">-1</button>
-            </div>
-          </div>
-        </div>
-        <div class="setting-row">
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-water-reminder" checked />
-            <span>Lembrar de beber água a cada</span>
-          </label>
-          <input type="number" id="inp-water-min" class="input xs" min="5" max="180" value="45" />
-          <span class="unit">min</span>
-        </div>
-      </section>
-
-      <!-- TAB 4: VOICE DICTATION -->
-      <section class="panel" id="panel-voice">
-        <div class="voice-header">
-          <button id="btn-voice-rec" class="btn primary">🎙 Começar a Falar</button>
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-voice-autopaste" checked />
-            <span>Colar automático</span>
-          </label>
-        </div>
-        <textarea id="voice-output" class="textarea" rows="5" placeholder="Clique em 'Começar a Falar' ou use Ctrl+Shift+Espaço (Cmd+Shift+Espaço no Hackintosh)..."></textarea>
-        <div class="btn-row between">
-          <span id="voice-status" class="muted">Idioma: pt-BR</span>
-          <div class="btn-row">
+          <textarea id="voice-output" class="textarea" rows="3" placeholder="O que você falar aparece aqui."></textarea>
+          <div class="btn-row end">
             <button id="btn-voice-clear" class="btn ghost sm">Limpar</button>
-            <button id="btn-voice-commit" class="btn primary sm">Copiar & Colar</button>
+            <button id="btn-voice-commit" class="btn primary sm">Copiar e colar</button>
           </div>
         </div>
-      </section>
 
-      <!-- TAB 5: FILES (CONVERTER + LAN AIRDROP) -->
-      <section class="panel" id="panel-files">
         <div id="dropzone" class="dropzone">
-          <div class="drop-icon">⬇</div>
-          <div id="drop-title" class="drop-title">Arraste qualquer arquivo aqui</div>
-          <div id="drop-sub" class="drop-sub">Imagens (PNG/JPG/WEBP/ICO) • Dados (CSV/JSON/MD) • Enviar pro Hackintosh</div>
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9"/><path d="M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>
+          <div id="drop-title" class="drop-title">Solte um arquivo aqui</div>
+          <div id="drop-sub" class="drop-sub">Converte imagens e dados, ou envia pro outro PC</div>
         </div>
-
         <div id="file-actions" class="file-actions hidden">
           <div class="selected-file">
             <strong id="selected-file-name">arquivo.png</strong>
@@ -210,82 +220,60 @@
           <div id="convert-buttons" class="btn-row wrap"></div>
           <div id="lan-send-row" class="btn-row wrap hidden"></div>
         </div>
-
         <div id="file-history" class="history-list"></div>
       </section>
 
-      <!-- TAB 6: LAN SYNC (WINDOWS <-> HACKINTOSH) -->
-      <section class="panel" id="panel-lan">
-        <div class="lan-self-card">
-          <div>
-            <div class="mini-label">Este Dispositivo</div>
+      <!-- SETTINGS: sync + look + system -->
+      <section class="panel" id="panel-settings">
+        <div class="group-label">Outro computador</div>
+        <div class="card lan-self-card">
+          <div class="lan-self">
             <div id="lan-self-name" class="lan-name">Carregando...</div>
             <div id="lan-self-ip" class="muted">IP local: --</div>
           </div>
           <div class="btn-row">
-            <button id="btn-lan-clip" class="btn ghost sm" title="Enviar área de transferência pro Hackintosh/PC">📋 Enviar Clip</button>
-            <button id="btn-lan-wave" class="btn ghost sm" title="Mandar um oi pro outro Tiggo">👋 Oi</button>
+            <button id="btn-lan-clip" class="btn ghost sm" title="Enviar o que está copiado">Enviar clipboard</button>
+            <button id="btn-lan-wave" class="btn ghost sm" title="Mandar um oi pro outro Tiggo">Dar oi</button>
           </div>
         </div>
-
         <div class="connect-row">
-          <input id="inp-peer-addr" class="input" placeholder="IP do Hackintosh/PC (ex: 192.168.1.50:3847)" />
-          <input id="inp-peer-pin" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="PIN" title="PIN mostrado no outro computador" />
+          <input id="inp-peer-addr" class="input" placeholder="IP do outro PC (ex.: 192.168.1.50)" />
+          <input id="inp-peer-pin" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="PIN" title="PIN que aparece no outro computador" />
           <button id="btn-peer-connect" class="btn primary sm">Conectar</button>
         </div>
-
-        <div class="mini-label mt">Conectados & Descobertos na Rede</div>
         <div id="lan-peers-list" class="stack"></div>
 
-        <div class="mini-label mt">Visual do Tiggo 🐱</div>
-        <div class="setting-row between">
-          <div class="coat-picker" id="coat-picker">
-            <button class="coat-dot active" data-coat="white" title="Frajolinha (Tiggo)"></button>
-            <button class="coat-dot" data-coat="orange" title="Laranjinha / Tigrado"></button>
-            <button class="coat-dot" data-coat="black" title="Pretinho"></button>
-            <button class="coat-dot" data-coat="gray" title="Cinza Rajado"></button>
+        <div class="group-label">Tiggo</div>
+        <div class="card list-card">
+          <div class="row">
+            <span>Pelagem</span>
+            <div class="coat-picker" id="coat-picker">
+              <button class="coat-dot active" data-coat="white" title="Frajola"></button>
+              <button class="coat-dot" data-coat="orange" title="Laranja"></button>
+              <button class="coat-dot" data-coat="black" title="Preto"></button>
+              <button class="coat-dot" data-coat="gray" title="Cinza"></button>
+            </div>
           </div>
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-notif-sound" checked />
-            <span>Som nos alertas</span>
-          </label>
+          <label class="row"><span>Som nos alertas</span><input type="checkbox" class="switch" id="chk-notif-sound" checked /></label>
+          <label class="row"><span>Espelhar alertas no outro PC</span><input type="checkbox" class="switch" id="chk-notif-mirror" checked /></label>
+          <label class="row"><span>Lembrar de beber água a cada <input type="number" id="inp-water-min" class="input xs" min="5" max="180" value="45" /> min</span><input type="checkbox" class="switch" id="chk-water-reminder" checked /></label>
         </div>
 
-        <div class="mini-label mt">Histórico de Clipboard (últimos 15)</div>
-        <div class="setting-row between">
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-auto-clip" />
-            <span>Sincronizar clipboard automático via LAN</span>
-          </label>
-          <button id="btn-clip-clear" class="link-btn">Limpar</button>
+        <div class="group-label">Clipboard</div>
+        <div class="card list-card">
+          <label class="row"><span>Sincronizar com o outro PC</span><input type="checkbox" class="switch" id="chk-auto-clip" /></label>
+          <div id="clip-history-list" class="history-list"></div>
+          <div class="row"><span class="muted">Últimos 15 textos copiados</span><button id="btn-clip-clear" class="link-btn">Limpar</button></div>
         </div>
-        <div id="clip-history-list" class="history-list"></div>
 
-        <div class="mini-label mt">Sistema & Inicialização</div>
-        <div class="setting-row between">
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-autohide" checked />
-            <span>Auto-ocultar no topo (não tampar abas)</span>
-          </label>
-        </div>
-        <div class="setting-row between">
-          <label class="toggle-label">
-            <input type="checkbox" id="chk-autostart" checked />
-            <span>Iniciar com o Windows / macOS</span>
-          </label>
-          <button id="btn-shortcut" class="btn ghost sm">Atalho Desktop</button>
+        <div class="group-label">Sistema</div>
+        <div class="card list-card">
+          <label class="row"><span>Esconder no topo quando não estiver usando</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
+          <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
+          <div class="row"><span>Atalho na Área de Trabalho</span><button id="btn-shortcut" class="btn ghost sm">Criar</button></div>
+          <div class="row"><span class="muted">Tiggo · open-source (MIT) · inspirado no Coucou</span><button id="btn-quit" class="btn danger-ghost sm">Fechar Tiggo</button></div>
         </div>
       </section>
-
-      <!-- Footer -->
-      <footer class="island-footer">
-        <span class="credit"><strong>Tiggo</strong> • Inspirado no Coucou (MIT)</span>
-        <div class="footer-actions">
-          <button id="btn-pin" class="link-btn" title="Fixar ilha aberta ao clicar fora">📌 Fixar</button>
-          <button id="btn-collapse" class="link-btn" title="Recolher ilha (Esc)">Recolher</button>
-          <button id="btn-quit" class="link-btn danger" title="Encerrar Tiggo">Sair</button>
-        </div>
-      </footer>
     </div>
   </div>
 

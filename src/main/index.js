@@ -23,7 +23,6 @@ const {
   sendMediaKey,
   pasteToActiveApp,
   stripWindowsCaption,
-  applyWindowsRoundRegion,
   readWindowsNotifications,
   createDesktopShortcut,
   unpackedPath,
@@ -31,9 +30,17 @@ const {
 } = require('./os-adapter');
 const { convertDataFile, saveBase64ConvertedFile } = require('./converter');
 
-const PEEK_SIZE = { width: 116, height: 7, radius: 4 };
-const COMPACT_SIZE = { width: 300, height: 46, radius: 23 };
-const EXPANDED_SIZE = { width: 472, height: 466, radius: 26 };
+// The window never changes size: it is a transparent canvas at the top of the screen
+// and the island morphs inside it with CSS. Clicks outside the island pass through
+// (setIgnoreMouseEvents), so no Win32 window region or resize is needed anymore.
+const WINDOW_SIZE = { width: 520, height: 470 };
+// Island sizes in CSS px; must match styles.css (.island, .collapsed, .peek)
+const ISLAND_SIZE = {
+  peek: { width: 120, height: 6 },
+  compact: { width: 232, height: 36 },
+  expanded: { width: 480, height: 430 }
+};
+const HIT_MARGIN = 4;
 
 let mainWindow = null;
 let tray = null;
@@ -52,6 +59,7 @@ let lastNotifId = 0;
 let notifSeeded = false;
 let recentNotifications = [];
 let notifPolling = false;
+let mouseInteractive = null;
 const pendingAgentIds = new Set(); // local + LAN requests still waiting for a decision
 const HOOK_TOKEN_FILE = path.join(os.homedir(), '.tiggo', 'hook-token');
 
@@ -65,32 +73,44 @@ function writeHookToken(token) {
   }
 }
 
-function getSizeForMode(mode) {
-  if (mode === 'expanded') return EXPANDED_SIZE;
-  if (mode === 'peek') return PEEK_SIZE;
-  return COMPACT_SIZE;
+function getWindowBounds() {
+  const { bounds } = screen.getPrimaryDisplay();
+  return {
+    x: Math.round(bounds.x + (bounds.width - WINDOW_SIZE.width) / 2),
+    y: bounds.y,
+    width: WINDOW_SIZE.width,
+    height: WINDOW_SIZE.height
+  };
 }
 
-function getIslandBounds(mode) {
-  const display = screen.getPrimaryDisplay();
-  const workArea = display.bounds;
-  const size = getSizeForMode(mode);
-  const x = Math.round(workArea.x + (workArea.width - size.width) / 2);
-  const y = mode === 'peek' ? workArea.y : workArea.y + (process.platform === 'darwin' ? 4 : 6);
-  return { x, y, width: size.width, height: size.height };
+/** Island rectangle on screen for the current mode (top-centre of the primary display). */
+function getIslandRect(mode = islandMode) {
+  const { bounds } = screen.getPrimaryDisplay();
+  const size = ISLAND_SIZE[mode] || ISLAND_SIZE.compact;
+  return {
+    x: bounds.x + (bounds.width - size.width) / 2,
+    y: bounds.y,
+    width: size.width,
+    height: size.height
+  };
 }
 
-function syncWindowsRegion(mode) {
-  if (process.platform !== 'win32' || !mainWindow || mainWindow.isDestroyed()) return;
-  const size = getSizeForMode(mode);
-  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
-  applyWindowsRoundRegion(
-    mainWindow.getNativeWindowHandle(),
-    size.width,
-    size.height,
-    size.radius,
-    scale
-  ).catch(() => {});
+function setMouseInteractive(interactive) {
+  if (!mainWindow || mainWindow.isDestroyed() || mouseInteractive === interactive) return;
+  mouseInteractive = interactive;
+  if (interactive) mainWindow.setIgnoreMouseEvents(false);
+  else mainWindow.setIgnoreMouseEvents(true, { forward: true });
+}
+
+function cursorOverIsland() {
+  const pt = screen.getCursorScreenPoint();
+  const r = getIslandRect();
+  return (
+    pt.x >= r.x - HIT_MARGIN &&
+    pt.x <= r.x + r.width + HIT_MARGIN &&
+    pt.y >= r.y &&
+    pt.y <= r.y + r.height + HIT_MARGIN
+  );
 }
 
 function setIslandMode(mode, reason = 'manual') {
@@ -98,14 +118,15 @@ function setIslandMode(mode, reason = 'manual') {
   islandMode = next;
   isExpanded = next === 'expanded';
   if (!mainWindow || mainWindow.isDestroyed()) return;
-  const bounds = getIslandBounds(next);
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
-  mainWindow.setBounds(bounds, process.platform === 'darwin');
-  syncWindowsRegion(next);
+  if (reason === 'display') mainWindow.setBounds(getWindowBounds());
   if (next === 'expanded') {
+    setMouseInteractive(true);
     mainWindow.show();
-  } else if (next === 'compact') {
-    mainWindow.showInactive();
+    mainWindow.focus();
+  } else {
+    if (!mainWindow.isVisible()) mainWindow.showInactive();
+    setMouseInteractive(cursorOverIsland());
   }
   mainWindow.webContents.send('island:mode', { mode: next, reason });
 }
@@ -142,7 +163,7 @@ function createTrayIcon() {
 function createWindow() {
   const initialMode = store && store.getAll().autoHide ? 'peek' : 'compact';
   islandMode = initialMode;
-  const bounds = getIslandBounds(initialMode);
+  const bounds = getWindowBounds();
   mainWindow = new BrowserWindow({
     ...bounds,
     title: '',
@@ -183,9 +204,10 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => {
     if (process.platform === 'win32') {
       stripWindowsCaption(mainWindow.getNativeWindowHandle())
-        .then(() => syncWindowsRegion(islandMode))
         .catch(() => {});
     }
+    mouseInteractive = null;
+    setMouseInteractive(cursorOverIsland());
     mainWindow.webContents.send('island:mode', { mode: islandMode, reason: 'init' });
   });
 
@@ -194,9 +216,6 @@ function createWindow() {
       const target = store.getAll().autoHide ? 'peek' : 'compact';
       setIslandMode(target, 'blur');
       return;
-    }
-    if (process.platform === 'win32') {
-      syncWindowsRegion(islandMode);
     }
   });
 
@@ -696,16 +715,18 @@ app.whenReady().then(async () => {
 function startHoverSensor() {
   hoverTimer = setInterval(() => {
     if (!mainWindow || mainWindow.isDestroyed() || !store) return;
+    // Transparent window: only the island itself takes clicks, the rest passes through
+    const overIsland = cursorOverIsland();
+    if (islandMode !== 'expanded') setMouseInteractive(overIsland);
+
     const st = store.getAll();
     if (st.autoHide === false) return;
     if (islandMode === 'expanded') return;
 
     const pt = screen.getCursorScreenPoint();
-    const display = screen.getPrimaryDisplay();
-    const workArea = display.bounds;
-    const centerX = workArea.x + workArea.width / 2;
-    const withinTopZone = pt.y <= workArea.y + 10 && Math.abs(pt.x - centerX) <= 155;
-    const withinPillZone = pt.y <= workArea.y + 62 && Math.abs(pt.x - centerX) <= 170;
+    const { bounds } = screen.getPrimaryDisplay();
+    const centerX = bounds.x + bounds.width / 2;
+    const withinTopZone = pt.y <= bounds.y + 10 && Math.abs(pt.x - centerX) <= 155;
 
     if (islandMode === 'peek' && withinTopZone) {
       clearTimeout(hideDelayTimer);
@@ -717,7 +738,7 @@ function startHoverSensor() {
     if (islandMode === 'compact') {
       const hasPendingAgent = pendingAgentIds.size > 0;
       const holdingAlert = Date.now() < alertHoldUntil;
-      if (withinPillZone || hasPendingAgent || holdingAlert) {
+      if (overIsland || hasPendingAgent || holdingAlert) {
         clearTimeout(hideDelayTimer);
         hideDelayTimer = null;
       } else if (!hideDelayTimer) {
