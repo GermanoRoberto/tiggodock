@@ -87,7 +87,9 @@ function getWindowBounds() {
 
 /** Island rectangle on screen for the current mode (top-centre of the primary display). */
 function getIslandRect(mode = islandMode) {
-  const { bounds } = screen.getPrimaryDisplay();
+  // Use where the window really is: macOS may push it below the menu bar
+  const bounds =
+    mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : getWindowBounds();
   const key = mode === 'compact' && pillWide ? 'compactWide' : mode;
   const size = ISLAND_SIZE[key] || ISLAND_SIZE.compact;
   return {
@@ -180,6 +182,8 @@ function createWindow() {
     minimizable: false,
     maximizable: false,
     fullscreenable: false,
+    // macOS: lets a frameless window sit over the menu bar instead of below it
+    enableLargerThanScreen: true,
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: false,
@@ -530,7 +534,11 @@ function registerIpc() {
   ipcMain.handle('agent:hook-snippet', (_e, agent = 'claude') => {
     // In the installed app the scripts live in app.asar.unpacked (see asarUnpack)
     const script = unpackedPath(path.join(app.getAppPath(), 'scripts', 'agent-hook.js'));
-    const cmd = (name) => `node "${script}" --agent ${name}`;
+    // macOS/Linux: run the hook with Tiggo's own runtime, so Node does not need to be installed
+    const cmd = (name) =>
+      process.platform === 'win32'
+        ? `node "${script}" --agent ${name}`
+        : `ELECTRON_RUN_AS_NODE=1 "${process.execPath}" "${script}" --agent ${name}`;
     const snippets = {
       claude: {
         file: '~/.claude/settings.json',
