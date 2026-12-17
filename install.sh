@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Instala a versão mais recente do Tiggo no macOS / Hackintosh.
+# Instala a versão mais recente do Tiggo no macOS.
 #   curl -fsSL https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.sh | bash
 # Repositório privado: export GITHUB_TOKEN=<token com acesso de leitura> antes.
 set -euo pipefail

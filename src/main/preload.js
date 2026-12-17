@@ -38,7 +38,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
     ipcRenderer.invoke('converter:image', { inputPath, targetFormat, base64Data }),
   revealFile: (filePath) => ipcRenderer.invoke('file:reveal', filePath),
 
-  // LAN Sync (Windows <-> Hackintosh)
+  // LAN Sync (Windows <-> Mac)
   getPeers: () => ipcRenderer.invoke('lan:peers'),
   connectPeer: (address, pin) => ipcRenderer.invoke('lan:connect', { address, pin }),
   disconnectPeer: (address) => ipcRenderer.invoke('lan:disconnect', address),

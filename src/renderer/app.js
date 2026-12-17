@@ -765,7 +765,7 @@ function handleDroppedFile(file) {
     convRow.innerHTML = '<span class="muted">Sem conversão local para este tipo — mas você pode enviar via LAN Drop!</span>';
   }
 
-  // LAN AirDrop buttons to connected Hackintosh / Windows peers
+  // LAN AirDrop buttons to connected Mac / Windows peers
   if (peerSnapshot.connected && peerSnapshot.connected.length > 0) {
     lanRow.classList.remove('hidden');
     peerSnapshot.connected.forEach((p) => {
@@ -839,7 +839,7 @@ window.addEventListener('drop', (e) => {
   if (file) handleDroppedFile(file);
 });
 
-// --- TAB 6: LAN SYNC (WINDOWS <-> HACKINTOSH) ---
+// --- TAB 6: LAN SYNC (WINDOWS <-> MAC) ---
 function renderLanPeers() {
   const self = peerSnapshot.self || {};
   document.getElementById('lan-self-name').textContent = `${self.deviceName || 'Dispositivo'} (${self.platform || ''})`;
@@ -885,7 +885,7 @@ function renderLanPeers() {
   });
 
   if (connectedCount === 0 && (peerSnapshot.discovered || []).length === 0) {
-    list.innerHTML = '<div class="muted">Rode o Tiggo no seu Hackintosh na mesma rede Wi-Fi/cabo para descoberta automática, ou digite o IP acima.</div>';
+    list.innerHTML = '<div class="muted">Rode o Tiggo no seu Mac na mesma rede Wi-Fi/cabo para descoberta automática, ou digite o IP acima.</div>';
   }
   refreshPillSummary();
 }
@@ -910,7 +910,7 @@ document.getElementById('btn-lan-wave').addEventListener('click', async () => {
     setMood('happy', 1400);
     showToast('Oi enviado pro outro Tiggo! 👋');
   } else {
-    showToast('Conecte seu Hackintosh/PC primeiro.');
+    showToast('Conecte seu Mac/PC primeiro.');
   }
 });
 

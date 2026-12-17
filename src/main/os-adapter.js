@@ -192,7 +192,7 @@ function getLocalIPv4Addresses() {
 }
 
 function getPlatformLabel() {
-  if (process.platform === 'darwin') return 'macOS / Hackintosh';
+  if (process.platform === 'darwin') return 'macOS';
   if (process.platform === 'win32') return 'Windows';
   return process.platform;
 }

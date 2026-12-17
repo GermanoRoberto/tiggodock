@@ -55,9 +55,9 @@ async function run() {
     assert(fs.existsSync(converted.outPath), 'Converted JSON file must exist');
     console.log('✓ File converter (CSV -> JSON -> CSV) passed');
 
-    // 3. LAN Bridge (Windows <-> Hackintosh peer sync + remote permission approval + LAN AirDrop)
+    // 3. LAN Bridge (Windows <-> Mac peer sync + remote permission approval + LAN AirDrop)
     const storeB = new LocalStore(path.join(tmpDir, 'mac'));
-    storeB.update({ deviceName: 'Hackintosh-Test', port: 13849 });
+    storeB.update({ deviceName: 'Mac-Test', port: 13849 });
     const macPin = storeB.getAll().pairPin;
 
     // Renderer may not change protected keys
@@ -93,12 +93,12 @@ async function run() {
     console.log('✓ LAN PIN authentication passed');
 
     const conn = await winBridge.connectToPeer('127.0.0.1:13849', macPin);
-    assert.strictEqual(conn.ok, true, 'Windows should connect to Hackintosh peer');
+    assert.strictEqual(conn.ok, true, 'Windows should connect to Mac peer');
 
     // Wait briefly for hello handshake
     await new Promise((r) => setTimeout(r, 150));
 
-    // Remote permission sync test: Windows asks, Hackintosh approves!
+    // Remote permission sync test: Windows asks, Mac approves!
     let macReceivedReq = null;
     macBridge.once('agent-permission', (req) => {
       macReceivedReq = req;
@@ -111,9 +111,9 @@ async function run() {
       command: 'npm test'
     });
     const decision = await decisionPromise;
-    assert.strictEqual(decision, 'allow', 'Hackintosh remote approval must resolve Windows request');
-    assert(macReceivedReq && macReceivedReq.remote === true, 'Hackintosh should flag request as remote');
-    console.log('✓ LAN Agent Permission Sync (Windows <-> Hackintosh) passed');
+    assert.strictEqual(decision, 'allow', 'Mac remote approval must resolve Windows request');
+    assert(macReceivedReq && macReceivedReq.remote === true, 'Mac should flag request as remote');
+    console.log('✓ LAN Agent Permission Sync (Windows <-> Mac) passed');
 
     // LAN AirDrop file transfer test
     let receivedDrop = null;
@@ -125,7 +125,7 @@ async function run() {
     assert(receivedDrop && fs.existsSync(receivedDrop.filePath), 'Dropped file must be saved on peer');
     // Clean up test drop file
     try { fs.unlinkSync(receivedDrop.filePath); } catch {}
-    console.log('✓ LAN File Drop (AirDrop Windows -> Hackintosh) passed');
+    console.log('✓ LAN File Drop (AirDrop Windows -> Mac) passed');
 
     // Drop without token is refused; duplicate names don't overwrite
     const anon = await httpPost(13849, '/api/drop?filename=x.txt', 'hello', { 'Content-Type': 'application/octet-stream' });
@@ -165,7 +165,7 @@ async function run() {
     assert.strictEqual(formatDecision('claude', 'timeout'), null);
     console.log('✓ Agent hook formats passed');
 
-    // LAN Notification Mirror test (Windows WhatsApp -> Hackintosh)
+    // LAN Notification Mirror test (Windows WhatsApp -> Mac)
     const mirroredNotif = await new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('Notification mirror timeout')), 3000);
       macBridge.once('remote-notification', (msg) => {
@@ -181,7 +181,7 @@ async function run() {
       });
     });
     assert.strictEqual(mirroredNotif.notif.app, 'WhatsApp');
-    console.log('✓ LAN Notification Mirror (WhatsApp -> Hackintosh) passed');
+    console.log('✓ LAN Notification Mirror (WhatsApp -> Mac) passed');
 
     winBridge.stop();
     macBridge.stop();

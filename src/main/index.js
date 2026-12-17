@@ -598,7 +598,7 @@ function registerIpc() {
     return { ok: true };
   });
 
-  // LAN Sync (Windows <-> Hackintosh)
+  // LAN Sync (Windows <-> Mac)
   ipcMain.handle('lan:peers', () => lanBridge.getPeerSnapshot());
   ipcMain.handle('lan:connect', (_e, { address, pin }) => lanBridge.connectToPeer(address, pin));
   ipcMain.handle('lan:disconnect', (_e, address) => lanBridge.disconnectPeer(address));
@@ -694,7 +694,7 @@ app.whenReady().then(async () => {
   startClipboardWatcher();
   startHoverSensor();
 
-  // Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Hackintosh)
+  // Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Mac)
   globalShortcut.register('CommandOrControl+Shift+Space', () => {
     if (!mainWindow) return;
     mainWindow.show();

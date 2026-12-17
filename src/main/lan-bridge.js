@@ -447,7 +447,7 @@ class LanBridge extends EventEmitter {
     });
 
     this.emit('agent-permission', reqObj);
-    // Sync to connected Hackintosh/Windows peers so you can approve from either machine!
+    // Sync to connected Mac/Windows peers so you can approve from either machine!
     this.broadcastToPeers({ type: 'agent_permission_request', payload: reqObj });
 
     return { id, reqObj, decisionPromise };

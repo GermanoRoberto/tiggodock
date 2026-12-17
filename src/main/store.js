@@ -12,7 +12,7 @@ function getTodayKey() {
 }
 
 function defaultState() {
-  const hostname = os.hostname() || (process.platform === 'darwin' ? 'Hackintosh' : 'Windows-PC');
+  const hostname = os.hostname() || (process.platform === 'darwin' ? 'Mac' : 'Windows-PC');
   return {
     deviceId: crypto.randomBytes(6).toString('hex'),
     deviceName: hostname,
