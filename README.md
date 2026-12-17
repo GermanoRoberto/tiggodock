@@ -53,6 +53,13 @@ Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releas
 
 > Os comandos de uma linha só funcionam com o repositório **público**. Enquanto for privado, baixe pelo Releases logado no GitHub (ou use `gh release download --repo GermanoRoberto/tiggodock`).
 
+### Primeira abertura (app ainda sem assinatura)
+
+Pelos comandos de uma linha não aparece aviso. Se baixar pelo navegador:
+
+- **Windows:** na tela "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
+- **macOS / Hackintosh:** clique com o botão direito no Tiggo em Aplicativos → **Abrir** → **Abrir**. Ou no Terminal: `xattr -dr com.apple.quarantine /Applications/Tiggo.app`.
+
 ---
 
 ## 🚀 Como rodar em desenvolvimento (Windows e Hackintosh)
