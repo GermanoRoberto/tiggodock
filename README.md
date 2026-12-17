@@ -2,6 +2,19 @@
 
 Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Windows 10/11** e **macOS / Hackintosh (Intel x64 & Apple Silicon)**, com sincronização em rede local (LAN) entre as duas máquinas.
 
+<p align="center">
+  <img src="docs/screenshots/ilha-compacta.png" width="460" alt="Ilha compacta no topo da tela">
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/inicio.png" width="49%" alt="Painel Início">
+  <img src="docs/screenshots/agentes.png" width="49%" alt="Aprovação de agentes de IA">
+</p>
+<p align="center">
+  <img src="docs/screenshots/ferramentas.png" width="49%" alt="Ditado e conversor de arquivos">
+  <img src="docs/screenshots/ajustes.png" width="49%" alt="Ajustes e LAN">
+</p>
+
 > **Créditos e Referência:** O **Tiggo** é inspirado e referencia oficialmente o **[Coucou](https://github.com/Louis-CFM/coucou)** (criado por Louis Raillé, licença MIT), expandindo o conceito com utilitários gratuitos para o dia a dia e ponte LAN nativa entre Windows e Hackintosh.
 
 ---

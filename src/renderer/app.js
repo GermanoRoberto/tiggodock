@@ -158,7 +158,10 @@ async function setExpanded(next) {
   await api.setExpanded(expanded);
 }
 
-function switchTab(tabName) {
+// Older screens were merged: voice/files -> tools, focus -> home, lan -> settings
+const TAB_ALIASES = { voice: 'tools', files: 'tools', focus: 'home', lan: 'settings' };
+function switchTab(requested) {
+  const tabName = TAB_ALIASES[requested] || requested;
   activeTab = tabName;
   if (tabName === 'notifs') {
     unreadNotifs = 0;
@@ -179,6 +182,7 @@ function formatTime(sec) {
 }
 
 function refreshPillSummary() {
+  renderHome();
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
   pillBadge.classList.toggle('hidden', count === 0);
@@ -218,8 +222,8 @@ function refreshPillSummary() {
 
   if (focusRunning) {
     setMood('focus');
-    pillTitle.textContent = `Foco • ${formatTime(focusSeconds)}`;
-    pillSub.textContent = `Água: ${appState.waterToday || 0}/${appState.waterGoal || 8} copos`;
+    pillTitle.textContent = formatTime(focusSeconds);
+    pillSub.textContent = 'foco';
     eqBars.classList.add('hidden');
     return;
   }
@@ -234,11 +238,31 @@ function refreshPillSummary() {
 
   setMood('idle');
   eqBars.classList.add('hidden');
-  pillTitle.textContent = 'Tiggo';
-  const peersCount = peerSnapshot.connected?.length || 0;
-  pillSub.textContent = peersCount > 0
-    ? `Conectado a ${peersCount} dispositivo(s) LAN`
-    : 'Pronto • clique ou arraste um arquivo';
+  // Idle: just the time, like a clock living in the notch
+  pillTitle.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  pillSub.textContent = '';
+}
+
+// --- Home dashboard + tab dots ---
+function renderHome() {
+  const track = document.getElementById('home-track');
+  if (!track) return;
+  const playing = currentMedia && currentMedia.title;
+  track.textContent = playing ? currentMedia.title : 'Nada tocando';
+  document.getElementById('home-artist').textContent = playing
+    ? currentMedia.artist || currentMedia.source || ''
+    : 'Spotify, YouTube ou Apple Music';
+
+  const waiting = pendingPermissions.length;
+  const card = document.getElementById('home-agents');
+  card.classList.toggle('waiting', waiting > 0);
+  document.getElementById('home-agents-status').textContent =
+    waiting === 0 ? 'Tudo tranquilo' : waiting === 1 ? '1 pedido esperando' : `${waiting} pedidos esperando`;
+  document.getElementById('home-agents-sub').textContent =
+    waiting === 0 ? 'Nenhum pedido esperando você.' : `${pendingPermissions[0].agent}: ${pendingPermissions[0].command}`;
+
+  document.getElementById('tab-dot-agents').classList.toggle('hidden', waiting === 0);
+  document.getElementById('tab-dot-notifs').classList.toggle('hidden', unreadNotifs === 0);
 }
 
 // --- Organic Tiggo blinking & subtle cursor-following eyes ---
@@ -285,7 +309,7 @@ document.getElementById('btn-pin').addEventListener('click', async () => {
   pinned = !pinned;
   const btn = document.getElementById('btn-pin');
   btn.classList.toggle('pinned', pinned);
-  btn.textContent = pinned ? '📌 Fixado' : '📌 Fixar';
+  btn.title = pinned ? 'Desafixar' : 'Fixar aberta';
   await api.setPinned(pinned);
   showToast(pinned ? 'Ilha fixada (não recolhe ao clicar fora).' : 'Auto-recolher ativado.');
 });
@@ -320,7 +344,7 @@ function renderNotifications() {
       card.innerHTML = `
         <div class="notif-head">
           <span class="notif-app">${notifIcon(n.category)} ${esc(n.app)}${n.remote ? ' (LAN)' : ''}</span>
-          <button class="link-btn" title="Silenciar notificações deste app">🔕 Silenciar</button>
+          <button class="link-btn" title="Silenciar notificações deste app">Silenciar</button>
         </div>
         <div class="notif-title"></div>
         <div class="notif-body"></div>
@@ -474,6 +498,12 @@ async function loadLyrics(track, artist) {
   }
 }
 
+document.querySelectorAll('[data-media]').forEach((b) =>
+  b.addEventListener('click', () => api.mediaControl(b.dataset.media))
+);
+document.getElementById('btn-home-agents').addEventListener('click', () => switchTab('agents'));
+setInterval(() => refreshPillSummary(), 15000); // keeps the idle clock fresh
+
 document.getElementById('btn-media-prev').addEventListener('click', () => api.mediaControl('prev'));
 document.getElementById('btn-media-play').addEventListener('click', () => api.mediaControl('playpause'));
 document.getElementById('btn-media-next').addEventListener('click', () => api.mediaControl('next'));
@@ -486,6 +516,20 @@ document.getElementById('btn-fetch-lyrics').addEventListener('click', () => {
 // --- TAB 3: FOCUS & WATER ---
 function renderFocusAndWater() {
   document.getElementById('focus-timer').textContent = formatTime(focusSeconds);
+  const total = (appState.focusMinutes || 25) * 60;
+  const ring = document.getElementById('focus-ring');
+  if (ring) ring.style.strokeDashoffset = String(169.6 * (1 - focusSeconds / total));
+  const dots = document.getElementById('water-dots');
+  if (dots) {
+    const goal = appState.waterGoal || 8;
+    const done = appState.waterToday || 0;
+    dots.innerHTML = '';
+    for (let i = 0; i < goal; i++) {
+      const d = document.createElement('i');
+      if (i < done) d.className = 'on';
+      dots.appendChild(d);
+    }
+  }
   document.getElementById('btn-focus-toggle').textContent = focusRunning ? 'Pausar' : 'Iniciar';
   document.getElementById('water-today').textContent = String(appState.waterToday || 0);
   document.getElementById('water-goal').textContent = String(appState.waterGoal || 8);
@@ -586,7 +630,7 @@ function toggleVoice() {
 
   recognition.onstart = () => {
     voiceListening = true;
-    btn.textContent = '⏹ Parar Ditado';
+    document.getElementById('voice-btn-label').textContent = 'Parar';
     statusEl.textContent = 'Ouvindo... fale normalmente.';
     refreshPillSummary();
   };
@@ -607,7 +651,7 @@ function toggleVoice() {
 
   recognition.onend = () => {
     voiceListening = false;
-    btn.textContent = '🎙 Começar a Falar';
+    document.getElementById('voice-btn-label').textContent = 'Ditar';
     statusEl.textContent = 'Ditado pausado.';
     refreshPillSummary();
   };
@@ -813,7 +857,7 @@ function renderLanPeers() {
     card.className = 'peer-card';
     card.innerHTML = `
       <div>
-        <div class="peer-title">🟢 ${esc(p.deviceName)}</div>
+        <div class="peer-title">${esc(p.deviceName)}</div>
         <div class="peer-meta">${esc(p.platform)} • ${esc(p.address)}</div>
       </div>
       <button class="btn ghost sm">Desconectar</button>
@@ -827,7 +871,7 @@ function renderLanPeers() {
     card.className = 'peer-card';
     card.innerHTML = `
       <div>
-        <div class="peer-title">🔍 ${esc(d.deviceName)}</div>
+        <div class="peer-title">${esc(d.deviceName)}</div>
         <div class="peer-meta">${esc(d.platform)} • ${esc(d.address)} (na mesma rede)</div>
       </div>
       <button class="btn primary sm">Conectar</button>
