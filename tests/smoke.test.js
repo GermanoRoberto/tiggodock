@@ -161,7 +161,7 @@ async function run() {
     assert.strictEqual(formatDecision('claude', 'allow').hookSpecificOutput.permissionDecision, 'allow');
     assert.strictEqual(formatDecision('antigravity', 'allow').decision, 'auto_approve');
     assert.strictEqual(formatDecision('gemini', 'deny').decision, 'deny');
-    assert.strictEqual(formatDecision('codex', 'allow'), null);
+    assert.strictEqual(formatDecision('codex', 'allow').hookSpecificOutput.permissionDecision, 'allow');
     assert.strictEqual(formatDecision('claude', 'timeout'), null);
     console.log('✓ Agent hook formats passed');
 

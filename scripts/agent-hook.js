@@ -59,8 +59,7 @@ function formatDecision(agent, decision) {
     case 'claude':
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } };
     case 'codex':
-      // Codex documents only the deny form; on allow we stay silent and Codex continues.
-      return allow ? null : { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+      return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } };
     case 'gemini':
       return allow ? { decision: 'allow' } : { decision: 'deny', reason };
     case 'antigravity':

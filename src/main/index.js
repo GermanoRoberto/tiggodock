@@ -512,7 +512,7 @@ function registerIpc() {
       },
       codex: {
         file: '~/.codex/hooks.json',
-        json: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: cmd('codex'), timeout: 130 }] }] }
+        json: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: cmd('codex'), timeout: 130 }] }] } }
       },
       gemini: {
         file: '~/.gemini/settings.json',
