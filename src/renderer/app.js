@@ -1,0 +1,982 @@
+const api = window.tiggoAPI;
+
+// Escape anything that came from outside (LAN peers, notifications, hook requests)
+// before it goes into innerHTML.
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]);
+}
+
+const island = document.getElementById('island');
+const pillBar = document.getElementById('pill-bar');
+const pillTitle = document.getElementById('pill-title');
+const pillSub = document.getElementById('pill-sub');
+const pillBadge = document.getElementById('pill-badge');
+const eqBars = document.getElementById('eq-bars');
+const lanDot = document.getElementById('lan-dot');
+const eyesNormal = document.getElementById('tiggo-eyes-normal');
+const toastEl = document.getElementById('toast');
+
+let expanded = false;
+let pinned = false;
+let activeTab = 'notifs';
+let appState = {};
+let pendingPermissions = [];
+let notifications = [];
+let clipboardHistory = [];
+let unreadNotifs = 0;
+let activeNotifBanner = null;
+let notifBannerTimer = null;
+let activeGreeting = null;
+let greetingTimer = null;
+
+const TIGGO_GREETINGS = [
+  { title: 'Miau! Tudo certo por aí?', sub: 'Tiggo de olho no topo 🐱' },
+  { title: 'E aí, bora produzir?', sub: 'Clique pra abrir ou arraste um arquivo' },
+  { title: 'Opa! Chamou o Tiggo?', sub: 'Tô aqui se precisar 🐾' },
+  { title: 'Já bebeu água hoje? 💧', sub: 'Cuidando de você lá de cima' },
+  { title: 'Ronronando no topo...', sub: 'Pronto pros seus alertas e músicas' },
+  { title: 'Salve! Tudo tranquilo?', sub: 'Frajolinha em modo sentinela 👀' },
+  { title: 'Foco total hoje! 🚀', sub: 'Qualquer coisa é só clicar em mim' }
+];
+
+function triggerRandomGreeting() {
+  const pick = TIGGO_GREETINGS[Math.floor(Math.random() * TIGGO_GREETINGS.length)];
+  activeGreeting = pick;
+  clearTimeout(greetingTimer);
+  greetingTimer = setTimeout(() => {
+    activeGreeting = null;
+    refreshPillSummary();
+  }, 2600);
+  refreshPillSummary();
+}
+let peerSnapshot = { self: {}, connected: [], discovered: [] };
+let currentMedia = null;
+let lastLyricsKey = '';
+
+// Focus & Water timers
+let focusSeconds = 25 * 60;
+let focusRunning = false;
+let focusInterval = null;
+let waterInterval = null;
+
+// Voice recognition
+let recognition = null;
+let voiceListening = false;
+
+// Selected file for converter / LAN drop
+let selectedFile = null;
+
+// --- Utility UI helpers ---
+let toastTimer = null;
+function showToast(msg, duration = 3200) {
+  toastEl.textContent = msg;
+  toastEl.classList.remove('hidden');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), duration);
+}
+
+// Gentle synthesized chime via Web Audio API (zero external audio files)
+let chimeCtx = null;
+function playNotifChime() {
+  if (appState.notifSound === false) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    // One shared context: Chromium caps how many can exist, so creating one per chime breaks sound
+    if (!chimeCtx) chimeCtx = new AudioCtx();
+    const ctx = chimeCtx;
+    if (ctx.state === 'suspended') ctx.resume();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, now);
+    osc.frequency.exponentialRampToValueAtTime(990, now + 0.09);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.06, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  } catch {}
+}
+
+function applyCoat(coat) {
+  const valid = ['white', 'orange', 'black', 'gray'].includes(coat) ? coat : 'white';
+  island.dataset.coat = valid;
+  document.querySelectorAll('.coat-dot').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.coat === valid);
+  });
+}
+
+function renderClipboardHistory() {
+  const list = document.getElementById('clip-history-list');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!clipboardHistory || clipboardHistory.length === 0) {
+    list.innerHTML = '<div class="muted">Copie qualquer texto para aparecer aqui.</div>';
+    return;
+  }
+  clipboardHistory.slice(0, 8).forEach((entry) => {
+    const row = document.createElement('div');
+    row.className = 'clip-item';
+    row.title = 'Clique para copiar novamente';
+    const textSpan = document.createElement('span');
+    textSpan.className = 'clip-text';
+    textSpan.textContent = entry.text;
+    const meta = document.createElement('span');
+    meta.className = 'muted';
+    meta.textContent = entry.from === 'Local' ? 'Local' : `📡 ${entry.from}`;
+    row.appendChild(textSpan);
+    row.appendChild(meta);
+    row.addEventListener('click', async () => {
+      await api.copyText(entry.text);
+      showToast('Copiado do histórico!');
+      setMood('happy', 1000);
+    });
+    list.appendChild(row);
+  });
+}
+
+function setMood(mood, revertMs = 0) {
+  island.dataset.mood = mood;
+  if (revertMs > 0) {
+    setTimeout(() => {
+      if (island.dataset.mood === mood) {
+        refreshPillSummary();
+      }
+    }, revertMs);
+  }
+}
+
+async function setExpanded(next) {
+  expanded = Boolean(next);
+  island.classList.toggle('collapsed', !expanded);
+  await api.setExpanded(expanded);
+}
+
+function switchTab(tabName) {
+  activeTab = tabName;
+  if (tabName === 'notifs') {
+    unreadNotifs = 0;
+    refreshPillSummary();
+  }
+  document.querySelectorAll('.tab').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll('.panel').forEach((panel) => {
+    panel.classList.toggle('active', panel.id === `panel-${tabName}`);
+  });
+}
+
+function formatTime(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function refreshPillSummary() {
+  const count = pendingPermissions.length + unreadNotifs;
+  pillBadge.textContent = String(count);
+  pillBadge.classList.toggle('hidden', count === 0);
+
+  if (count > 0 && pendingPermissions.length > 0) {
+    setMood('alert');
+    pillTitle.textContent = `${pendingPermissions[0].agent} pede permissão`;
+    pillSub.textContent = pendingPermissions[0].command;
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (activeNotifBanner) {
+    setMood('happy');
+    const icon = notifIcon(activeNotifBanner.category);
+    pillTitle.textContent = `${icon} ${activeNotifBanner.app} • ${activeNotifBanner.title}`;
+    pillSub.textContent = activeNotifBanner.body || 'Nova notificação';
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (activeGreeting) {
+    setMood('happy');
+    pillTitle.textContent = activeGreeting.title;
+    pillSub.textContent = activeGreeting.sub;
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (voiceListening) {
+    setMood('voice');
+    pillTitle.textContent = 'Ouvindo você...';
+    pillSub.textContent = 'Fale agora (pt-BR)';
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (focusRunning) {
+    setMood('focus');
+    pillTitle.textContent = `Foco • ${formatTime(focusSeconds)}`;
+    pillSub.textContent = `Água: ${appState.waterToday || 0}/${appState.waterGoal || 8} copos`;
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (currentMedia && currentMedia.title) {
+    setMood(currentMedia.isPlaying ? 'music' : 'idle');
+    pillTitle.textContent = currentMedia.title;
+    pillSub.textContent = currentMedia.artist || currentMedia.source || 'Tocando';
+    eqBars.classList.toggle('hidden', !currentMedia.isPlaying);
+    return;
+  }
+
+  setMood('idle');
+  eqBars.classList.add('hidden');
+  pillTitle.textContent = 'Tiggo';
+  const peersCount = peerSnapshot.connected?.length || 0;
+  pillSub.textContent = peersCount > 0
+    ? `Conectado a ${peersCount} dispositivo(s) LAN`
+    : 'Pronto • clique ou arraste um arquivo';
+}
+
+// --- Organic Tiggo blinking & subtle cursor-following eyes ---
+function scheduleBlink() {
+  const delay = 2600 + Math.random() * 3400;
+  setTimeout(() => {
+    eyesNormal.classList.add('blinking');
+    setTimeout(() => {
+      eyesNormal.classList.remove('blinking');
+      scheduleBlink();
+    }, 130);
+  }, delay);
+}
+scheduleBlink();
+
+window.addEventListener('mousemove', (e) => {
+  if (!expanded) return;
+  const rect = island.getBoundingClientRect();
+  const dx = Math.max(-1.6, Math.min(1.6, ((e.clientX - (rect.left + 26)) / rect.width) * 3));
+  const dy = Math.max(-1.2, Math.min(1.2, ((e.clientY - (rect.top + 22)) / rect.height) * 2.4));
+  eyesNormal.style.transform = `translate(${dx.toFixed(2)}px, ${dy.toFixed(2)}px)`;
+});
+
+// --- Pill & Navigation events ---
+pillBar.addEventListener('click', () => setExpanded(!expanded));
+pillBar.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    setExpanded(!expanded);
+  }
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && expanded) setExpanded(false);
+});
+
+document.querySelectorAll('.tab').forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+document.getElementById('btn-collapse').addEventListener('click', () => setExpanded(false));
+document.getElementById('btn-quit').addEventListener('click', () => api.quitApp());
+document.getElementById('btn-pin').addEventListener('click', async () => {
+  pinned = !pinned;
+  const btn = document.getElementById('btn-pin');
+  btn.classList.toggle('pinned', pinned);
+  btn.textContent = pinned ? '📌 Fixado' : '📌 Fixar';
+  await api.setPinned(pinned);
+  showToast(pinned ? 'Ilha fixada (não recolhe ao clicar fora).' : 'Auto-recolher ativado.');
+});
+
+// --- TAB 0: NOTIFICATIONS (WhatsApp, Email, Apps) ---
+function notifIcon(category) {
+  const map = {
+    whatsapp: '💬',
+    mail: '📧',
+    telegram: '✈️',
+    discord: '🎮',
+    teams: '💼',
+    slack: '💬',
+    browser: '🌐',
+    music: '🎵'
+  };
+  return map[category] || '🔔';
+}
+
+function renderNotifications() {
+  const list = document.getElementById('notif-list');
+  const empty = document.getElementById('notif-empty');
+  list.innerHTML = '';
+
+  if (notifications.length === 0) {
+    empty.classList.remove('hidden');
+  } else {
+    empty.classList.add('hidden');
+    notifications.slice(0, 20).forEach((n) => {
+      const card = document.createElement('div');
+      card.className = `notif-card ${String(n.category || '').replace(/[^a-z]/gi, '')}`;
+      card.innerHTML = `
+        <div class="notif-head">
+          <span class="notif-app">${notifIcon(n.category)} ${esc(n.app)}${n.remote ? ' (LAN)' : ''}</span>
+          <button class="link-btn" title="Silenciar notificações deste app">🔕 Silenciar</button>
+        </div>
+        <div class="notif-title"></div>
+        <div class="notif-body"></div>
+      `;
+      card.querySelector('.notif-title').textContent = n.title || '';
+      card.querySelector('.notif-body').textContent = n.body || '';
+      card.querySelector('button').addEventListener('click', async () => {
+        appState = await api.toggleMuteApp(n.app);
+        notifications = notifications.filter((x) => x.app !== n.app);
+        renderNotifications();
+        showToast(`${n.app} silenciado no Tiggo.`);
+      });
+      list.appendChild(card);
+    });
+  }
+  refreshPillSummary();
+}
+
+document.getElementById('btn-notif-sim').addEventListener('click', () => api.simulateNotification());
+document.getElementById('btn-notif-clear').addEventListener('click', async () => {
+  await api.clearNotifications();
+  notifications = [];
+  unreadNotifs = 0;
+  activeNotifBanner = null;
+  renderNotifications();
+});
+document.getElementById('chk-notif-mirror').addEventListener('change', async (e) => {
+  appState = await api.updateState({ mirrorNotificationsLan: e.target.checked });
+});
+document.getElementById('chk-autohide').addEventListener('change', async (e) => {
+  appState = await api.setAutoHide(e.target.checked);
+  showToast(
+    e.target.checked
+      ? 'Auto-ocultar ativado! Passe o mouse no topo pra chamar o Tiggo.'
+      : 'Tiggo sempre visível no topo.'
+  );
+});
+
+document.getElementById('chk-autostart').addEventListener('change', async (e) => {
+  const res = await api.setAutoStart(e.target.checked);
+  showToast(res.ok ? (e.target.checked ? 'Tiggo iniciará com o sistema!' : 'Inicialização automática desativada.') : `Erro: ${res.error}`);
+});
+document.getElementById('btn-shortcut').addEventListener('click', async () => {
+  const res = await api.createDesktopShortcut();
+  showToast(res.ok ? 'Atalho "Tiggo" criado na Área de Trabalho!' : `Erro: ${res.error}`);
+});
+
+document.querySelectorAll('.coat-dot').forEach((btn) => {
+  btn.addEventListener('click', async () => {
+    const coat = btn.dataset.coat;
+    applyCoat(coat);
+    appState = await api.updateState({ tiggoCoat: coat });
+    setMood('happy', 1200);
+  });
+});
+
+document.getElementById('chk-notif-sound').addEventListener('change', async (e) => {
+  appState = await api.updateState({ notifSound: e.target.checked });
+  if (e.target.checked) playNotifChime();
+});
+
+document.getElementById('chk-auto-clip').addEventListener('change', async (e) => {
+  appState = await api.updateState({ autoSyncClipboard: e.target.checked });
+  showToast(e.target.checked ? 'Sync automático de clipboard ativado!' : 'Sync automático de clipboard desativado.');
+});
+
+document.getElementById('btn-clip-clear').addEventListener('click', async () => {
+  clipboardHistory = await api.clearClipboardHistory();
+  renderClipboardHistory();
+  showToast('Histórico de clipboard limpo.');
+});
+
+// --- TAB 1: AGENTS ---
+function renderPermissions() {
+  const list = document.getElementById('permission-list');
+  const empty = document.getElementById('agents-empty');
+  list.innerHTML = '';
+
+  if (pendingPermissions.length === 0) {
+    empty.classList.remove('hidden');
+  } else {
+    empty.classList.add('hidden');
+    pendingPermissions.forEach((req) => {
+      const card = document.createElement('div');
+      card.className = 'perm-card';
+      card.innerHTML = `
+        <div class="perm-head">
+          <span>${esc(req.agent)} • ${esc(req.project)}</span>
+          <span>${req.remote ? 'Via LAN (' + esc(req.originDevice) + ')' : 'Local'}</span>
+        </div>
+        <div class="perm-cmd"></div>
+        <div class="btn-row">
+          <button class="btn allow" data-id="${esc(req.id)}" data-act="allow">Permitir</button>
+          <button class="btn deny" data-id="${esc(req.id)}" data-act="deny">Negar</button>
+        </div>
+      `;
+      card.querySelector('.perm-cmd').textContent = req.command;
+      card.querySelectorAll('button').forEach((b) => {
+        b.addEventListener('click', async () => {
+          await api.resolvePermission(b.dataset.id, b.dataset.act);
+          setMood('happy', 1400);
+        });
+      });
+      list.appendChild(card);
+    });
+  }
+  refreshPillSummary();
+}
+
+document.getElementById('btn-sim-agent').addEventListener('click', () => api.simulatePermission());
+document.getElementById('btn-copy-hook').addEventListener('click', async () => {
+  const { snippet } = await api.getHookSnippet();
+  await api.copyText(snippet);
+  showToast('Snippet de hook do Claude Code copiado! Cole em ~/.claude/settings.json');
+  setMood('happy', 1500);
+});
+
+// --- TAB 2: MEDIA & LYRICS ---
+async function pollMedia() {
+  try {
+    const info = await api.getNowPlaying();
+    currentMedia = info;
+    const trackEl = document.getElementById('media-track');
+    const artistEl = document.getElementById('media-artist');
+    if (info && info.title) {
+      trackEl.textContent = info.title;
+      artistEl.textContent = info.artist || info.source || 'Mídia ativa';
+      const key = `${info.title}||${info.artist}`;
+      if (key !== lastLyricsKey && activeTab === 'media') {
+        lastLyricsKey = key;
+        loadLyrics(info.title, info.artist);
+      }
+    } else {
+      trackEl.textContent = 'Nada tocando agora';
+      artistEl.textContent = 'Spotify, YouTube ou Apple Music';
+    }
+    refreshPillSummary();
+  } catch {}
+}
+
+async function loadLyrics(track, artist) {
+  const box = document.getElementById('lyrics-box');
+  if (!track) return;
+  box.textContent = 'Buscando letra no LRCLIB...';
+  const res = await api.fetchLyrics({ track, artist });
+  if (res.ok && (res.plainLyrics || res.syncedLyrics)) {
+    box.textContent = res.plainLyrics || res.syncedLyrics;
+  } else {
+    box.textContent = res.error || 'Letra não encontrada.';
+  }
+}
+
+document.getElementById('btn-media-prev').addEventListener('click', () => api.mediaControl('prev'));
+document.getElementById('btn-media-play').addEventListener('click', () => api.mediaControl('playpause'));
+document.getElementById('btn-media-next').addEventListener('click', () => api.mediaControl('next'));
+document.getElementById('btn-fetch-lyrics').addEventListener('click', () => {
+  const t = document.getElementById('lyrics-search-track').value.trim() || currentMedia?.title || '';
+  const a = document.getElementById('lyrics-search-artist').value.trim() || currentMedia?.artist || '';
+  loadLyrics(t, a);
+});
+
+// --- TAB 3: FOCUS & WATER ---
+function renderFocusAndWater() {
+  document.getElementById('focus-timer').textContent = formatTime(focusSeconds);
+  document.getElementById('btn-focus-toggle').textContent = focusRunning ? 'Pausar' : 'Iniciar';
+  document.getElementById('water-today').textContent = String(appState.waterToday || 0);
+  document.getElementById('water-goal').textContent = String(appState.waterGoal || 8);
+  document.getElementById('chk-water-reminder').checked = appState.waterEnabled !== false;
+  document.getElementById('inp-water-min').value = String(appState.waterIntervalMin || 45);
+}
+
+document.getElementById('btn-focus-toggle').addEventListener('click', () => {
+  if (focusRunning) {
+    clearInterval(focusInterval);
+    focusRunning = false;
+  } else {
+    focusRunning = true;
+    focusInterval = setInterval(() => {
+      focusSeconds -= 1;
+      if (focusSeconds <= 0) {
+        clearInterval(focusInterval);
+        focusRunning = false;
+        focusSeconds = (appState.focusMinutes || 25) * 60;
+        setExpanded(true);
+        switchTab('focus');
+        setMood('happy', 3000);
+        showToast('Ciclo de foco concluído! Faça uma pausa rápida.');
+      }
+      renderFocusAndWater();
+      refreshPillSummary();
+    }, 1000);
+  }
+  renderFocusAndWater();
+  refreshPillSummary();
+});
+
+document.getElementById('btn-focus-reset').addEventListener('click', () => {
+  clearInterval(focusInterval);
+  focusRunning = false;
+  focusSeconds = (appState.focusMinutes || 25) * 60;
+  renderFocusAndWater();
+  refreshPillSummary();
+});
+
+document.getElementById('btn-water-add').addEventListener('click', async () => {
+  appState = await api.incrementWater(1);
+  renderFocusAndWater();
+  setMood('water', 1600);
+  showToast(`Boa! ${appState.waterToday}/${appState.waterGoal} copos hoje.`);
+});
+
+document.getElementById('btn-water-sub').addEventListener('click', async () => {
+  appState = await api.incrementWater(-1);
+  renderFocusAndWater();
+});
+
+function setupWaterReminder() {
+  clearInterval(waterInterval);
+  if (appState.waterEnabled === false) return;
+  const mins = Math.max(5, Number(appState.waterIntervalMin || 45));
+  waterInterval = setInterval(() => {
+    setExpanded(true);
+    switchTab('focus');
+    setMood('water', 4000);
+    showToast('Hora de beber água! 💧', 6000);
+  }, mins * 60 * 1000);
+}
+
+document.getElementById('chk-water-reminder').addEventListener('change', async (e) => {
+  appState = await api.updateState({ waterEnabled: e.target.checked });
+  setupWaterReminder();
+});
+document.getElementById('inp-water-min').addEventListener('change', async (e) => {
+  const val = Math.max(5, Math.min(180, Number(e.target.value) || 45));
+  appState = await api.updateState({ waterIntervalMin: val });
+  setupWaterReminder();
+});
+
+// --- TAB 4: VOICE DICTATION ---
+function toggleVoice() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const btn = document.getElementById('btn-voice-rec');
+  const statusEl = document.getElementById('voice-status');
+  const outEl = document.getElementById('voice-output');
+
+  if (!SpeechRec) {
+    statusEl.textContent = 'Reconhecimento de voz não suportado neste ambiente.';
+    return;
+  }
+
+  if (voiceListening && recognition) {
+    recognition.stop();
+    return;
+  }
+
+  recognition = new SpeechRec();
+  recognition.lang = appState.voiceLang || 'pt-BR';
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  let finalText = outEl.value ? outEl.value + ' ' : '';
+
+  recognition.onstart = () => {
+    voiceListening = true;
+    btn.textContent = '⏹ Parar Ditado';
+    statusEl.textContent = 'Ouvindo... fale normalmente.';
+    refreshPillSummary();
+  };
+
+  recognition.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const chunk = event.results[i][0].transcript;
+      if (event.results[i].isFinal) finalText += chunk + ' ';
+      else interim += chunk;
+    }
+    outEl.value = (finalText + interim).trim();
+  };
+
+  recognition.onerror = (ev) => {
+    statusEl.textContent = `Erro de microfone/voz: ${ev.error}`;
+  };
+
+  recognition.onend = () => {
+    voiceListening = false;
+    btn.textContent = '🎙 Começar a Falar';
+    statusEl.textContent = 'Ditado pausado.';
+    refreshPillSummary();
+  };
+
+  recognition.start();
+}
+
+document.getElementById('btn-voice-rec').addEventListener('click', toggleVoice);
+document.getElementById('btn-voice-clear').addEventListener('click', () => {
+  document.getElementById('voice-output').value = '';
+});
+document.getElementById('btn-voice-commit').addEventListener('click', async () => {
+  const text = document.getElementById('voice-output').value.trim();
+  if (!text) return;
+  const autoPaste = document.getElementById('chk-voice-autopaste').checked;
+  await api.copyAndPasteText(text, autoPaste);
+  showToast(autoPaste ? 'Texto colado no app ativo!' : 'Texto copiado!');
+  setMood('happy', 1200);
+});
+
+// --- TAB 5: FILE CONVERTER + LAN AIRDROP ---
+function convertImageInCanvas(file, targetExt) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = targetExt === 'ico' ? Math.min(256, img.width) : img.width;
+        canvas.height = targetExt === 'ico' ? Math.min(256, img.height) : img.height;
+        const ctx = canvas.getContext('2d');
+        if (targetExt === 'jpg') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const mime =
+          targetExt === 'jpg'
+            ? 'image/jpeg'
+            : targetExt === 'webp'
+            ? 'image/webp'
+            : 'image/png';
+        resolve(canvas.toDataURL(mime, 0.92));
+      };
+      img.onerror = () => reject(new Error('Não foi possível decodificar a imagem.'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Erro lendo arquivo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function handleDroppedFile(file) {
+  if (!file) return;
+  const filePath = api.getFilePath(file);
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  selectedFile = { file, filePath, name: file.name, ext, size: file.size };
+
+  const actionsEl = document.getElementById('file-actions');
+  const nameEl = document.getElementById('selected-file-name');
+  const metaEl = document.getElementById('selected-file-meta');
+  const convRow = document.getElementById('convert-buttons');
+  const lanRow = document.getElementById('lan-send-row');
+
+  actionsEl.classList.remove('hidden');
+  nameEl.textContent = file.name;
+  metaEl.textContent = `${(file.size / 1024).toFixed(1)} KB`;
+  convRow.innerHTML = '';
+  lanRow.innerHTML = '';
+
+  const isImg = ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'svg'].includes(ext);
+  const isData = ['csv', 'json', 'txt', 'md'].includes(ext);
+
+  if (isImg) {
+    ['png', 'jpg', 'webp', 'ico'].forEach((fmt) => {
+      const b = document.createElement('button');
+      b.className = 'btn primary sm';
+      b.textContent = `→ .${fmt.toUpperCase()}`;
+      b.addEventListener('click', async () => {
+        try {
+          const dataUrl = await convertImageInCanvas(file, fmt);
+          const res = await api.saveImageConverted(filePath, fmt, dataUrl);
+          showToast(`Convertido para .${fmt.toUpperCase()}!`);
+          setMood('happy', 1500);
+          renderFileHistory(res.outPath);
+        } catch (err) {
+          showToast(`Erro: ${err.message}`);
+        }
+      });
+      convRow.appendChild(b);
+    });
+  } else if (isData) {
+    const targets = ext === 'csv' ? ['json', 'md', 'txt'] : ext === 'json' ? ['csv', 'md', 'txt'] : ['txt', 'md'];
+    targets.forEach((fmt) => {
+      const b = document.createElement('button');
+      b.className = 'btn primary sm';
+      b.textContent = `→ .${fmt.toUpperCase()}`;
+      b.addEventListener('click', async () => {
+        try {
+          const res = await api.convertDataFile(filePath, fmt);
+          showToast(`Salvo em ${res.outPath.split(/[\\/]/).pop()}`);
+          setMood('happy', 1500);
+          renderFileHistory(res.outPath);
+        } catch (err) {
+          showToast(`Erro: ${err.message}`);
+        }
+      });
+      convRow.appendChild(b);
+    });
+  } else {
+    convRow.innerHTML = '<span class="muted">Sem conversão local para este tipo — mas você pode enviar via LAN Drop!</span>';
+  }
+
+  // LAN AirDrop buttons to connected Hackintosh / Windows peers
+  if (peerSnapshot.connected && peerSnapshot.connected.length > 0) {
+    lanRow.classList.remove('hidden');
+    peerSnapshot.connected.forEach((p) => {
+      const b = document.createElement('button');
+      b.className = 'btn ghost sm';
+      b.textContent = `📡 Enviar para ${p.deviceName}`;
+      b.addEventListener('click', async () => {
+        try {
+          await api.sendFileToPeer(p.address, filePath);
+          showToast(`Enviado para ${p.deviceName}!`);
+          setMood('happy', 1600);
+        } catch (err) {
+          showToast(`Falha no envio: ${err.message}`);
+        }
+      });
+      lanRow.appendChild(b);
+    });
+  } else {
+    lanRow.classList.add('hidden');
+  }
+}
+
+async function renderFileHistory(latestPath = null) {
+  appState = await api.getState();
+  const list = document.getElementById('file-history');
+  const items = appState.conversions || [];
+  list.innerHTML = '';
+  items.slice(0, 4).forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'history-item';
+    row.innerHTML = `<span>${esc(item.input)} → <strong>${esc(item.output)}</strong></span>`;
+    const btn = document.createElement('button');
+    btn.className = 'link-btn';
+    btn.textContent = 'Abrir pasta';
+    btn.addEventListener('click', () => api.revealFile(item.outPath));
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
+  if (latestPath) {
+    // Highlighted via toast
+  }
+}
+
+// Global drag & drop onto island (auto-expands even when collapsed!)
+let dragCounter = 0;
+window.addEventListener('dragenter', (e) => {
+  e.preventDefault();
+  dragCounter++;
+  island.classList.add('drag-active');
+  document.getElementById('dropzone').classList.add('over');
+  if (!expanded) {
+    setExpanded(true);
+    switchTab('files');
+  }
+});
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('dragleave', () => {
+  dragCounter = Math.max(0, dragCounter - 1);
+  if (dragCounter === 0) {
+    island.classList.remove('drag-active');
+    document.getElementById('dropzone').classList.remove('over');
+  }
+});
+window.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dragCounter = 0;
+  island.classList.remove('drag-active');
+  document.getElementById('dropzone').classList.remove('over');
+  switchTab('files');
+  const file = e.dataTransfer?.files?.[0];
+  if (file) handleDroppedFile(file);
+});
+
+// --- TAB 6: LAN SYNC (WINDOWS <-> HACKINTOSH) ---
+function renderLanPeers() {
+  const self = peerSnapshot.self || {};
+  document.getElementById('lan-self-name').textContent = `${self.deviceName || 'Dispositivo'} (${self.platform || ''})`;
+  const ips = (self.ips || []).join(', ') || 'Sem rede local';
+  document.getElementById('lan-self-ip').textContent = `IP: ${ips} • Porta ${self.port || 3847} • PIN ${peerSnapshot.pairPin || '----'}`;
+
+  const connectedCount = peerSnapshot.connected?.length || 0;
+  lanDot.classList.toggle('online', connectedCount > 0);
+
+  const list = document.getElementById('lan-peers-list');
+  list.innerHTML = '';
+
+  (peerSnapshot.connected || []).forEach((p) => {
+    const card = document.createElement('div');
+    card.className = 'peer-card';
+    card.innerHTML = `
+      <div>
+        <div class="peer-title">🟢 ${esc(p.deviceName)}</div>
+        <div class="peer-meta">${esc(p.platform)} • ${esc(p.address)}</div>
+      </div>
+      <button class="btn ghost sm">Desconectar</button>
+    `;
+    card.querySelector('button').addEventListener('click', () => api.disconnectPeer(p.address));
+    list.appendChild(card);
+  });
+
+  (peerSnapshot.discovered || []).forEach((d) => {
+    const card = document.createElement('div');
+    card.className = 'peer-card';
+    card.innerHTML = `
+      <div>
+        <div class="peer-title">🔍 ${esc(d.deviceName)}</div>
+        <div class="peer-meta">${esc(d.platform)} • ${esc(d.address)} (na mesma rede)</div>
+      </div>
+      <button class="btn primary sm">Conectar</button>
+    `;
+    card.querySelector('button').addEventListener('click', async () => {
+      const pin = document.getElementById('inp-peer-pin').value.trim();
+      const res = await api.connectPeer(d.address, pin);
+      showToast(res.ok ? `Conectado a ${d.deviceName}!` : `Erro: ${res.error} Digite o PIN do outro computador no campo PIN.`);
+    });
+    list.appendChild(card);
+  });
+
+  if (connectedCount === 0 && (peerSnapshot.discovered || []).length === 0) {
+    list.innerHTML = '<div class="muted">Rode o Tiggo no seu Hackintosh na mesma rede Wi-Fi/cabo para descoberta automática, ou digite o IP acima.</div>';
+  }
+  refreshPillSummary();
+}
+
+document.getElementById('btn-peer-connect').addEventListener('click', async () => {
+  const addr = document.getElementById('inp-peer-addr').value.trim();
+  if (!addr) return;
+  const pin = document.getElementById('inp-peer-pin').value.trim();
+  const res = await api.connectPeer(addr, pin);
+  showToast(res.ok ? `Conectado a ${res.address}!` : `Falha: ${res.error}`);
+  if (res.ok) setMood('happy', 1500);
+});
+
+document.getElementById('btn-lan-clip').addEventListener('click', async () => {
+  const res = await api.sendClipboardToPeers();
+  showToast(res.count > 0 ? `Clipboard enviado para ${res.count} dispositivo(s)!` : 'Nenhum dispositivo conectado.');
+});
+
+document.getElementById('btn-lan-wave').addEventListener('click', async () => {
+  const res = await api.sendWaveToPeers();
+  if (res.count > 0) {
+    setMood('happy', 1400);
+    showToast('Oi enviado pro outro Tiggo! 👋');
+  } else {
+    showToast('Conecte seu Hackintosh/PC primeiro.');
+  }
+});
+
+// --- Subscribe to Main Process events ---
+api.onEvent('agent:permission', (req) => {
+  pendingPermissions = [req, ...pendingPermissions.filter((p) => p.id !== req.id)];
+  switchTab('agents');
+  // Window size comes from main (island:mode); don't fake "expanded" here
+  renderPermissions();
+});
+
+api.onEvent('agent:permission-resolved', ({ id }) => {
+  pendingPermissions = pendingPermissions.filter((p) => p.id !== id);
+  renderPermissions();
+});
+
+api.onEvent('lan:peers-updated', (snapshot) => {
+  peerSnapshot = snapshot;
+  renderLanPeers();
+});
+
+api.onEvent('lan:file-received', (info) => {
+  switchTab('files');
+  setMood('happy', 2500);
+  showToast(`Arquivo recebido de ${info.from}: ${info.fileName} (em Downloads/TiggoDrop)`, 6000);
+});
+
+api.onEvent('lan:remote-clipboard', (msg) => {
+  setMood('happy', 1400);
+  showToast(`Clipboard recebido de ${msg.from}!`);
+});
+
+api.onEvent('lan:remote-wave', (msg) => {
+  setMood('happy', 2200);
+  showToast(`👋 ${msg.from} (${msg.platform}) mandou um oi!`);
+});
+
+api.onEvent('shortcut:voice', () => {
+  switchTab('voice');
+  toggleVoice();
+});
+
+api.onEvent('clipboard:updated', (history) => {
+  clipboardHistory = Array.isArray(history) ? history : [];
+  renderClipboardHistory();
+});
+
+api.onEvent('notif:seed', (items) => {
+  notifications = Array.isArray(items) ? items : [];
+  renderNotifications();
+});
+
+api.onEvent('notif:new', (item) => {
+  notifications = [item, ...notifications.filter((x) => x.id !== item.id)].slice(0, 30);
+  if (!expanded || activeTab !== 'notifs') {
+    unreadNotifs += 1;
+  }
+  activeNotifBanner = item;
+  playNotifChime();
+  clearTimeout(notifBannerTimer);
+  notifBannerTimer = setTimeout(() => {
+    activeNotifBanner = null;
+    refreshPillSummary();
+  }, 6500);
+  renderNotifications();
+});
+
+api.onEvent('island:mode', ({ mode, reason }) => {
+  expanded = mode === 'expanded';
+  island.classList.toggle('peek', mode === 'peek');
+  island.classList.toggle('collapsed', mode === 'compact');
+  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0) {
+    triggerRandomGreeting();
+  }
+  if (expanded && activeTab === 'notifs') {
+    unreadNotifs = 0;
+    refreshPillSummary();
+  }
+});
+
+api.onEvent('shortcut:toggle', ({ expanded: next }) => {
+  expanded = Boolean(next);
+  island.classList.toggle('collapsed', !expanded);
+  if (expanded && activeTab === 'notifs') {
+    unreadNotifs = 0;
+    refreshPillSummary();
+  }
+});
+
+// --- Bootstrap ---
+async function init() {
+  appState = await api.getState();
+  focusSeconds = (appState.focusMinutes || 25) * 60;
+  applyCoat(appState.tiggoCoat || 'white');
+  document.getElementById('chk-autohide').checked = appState.autoHide !== false;
+  document.getElementById('chk-autostart').checked = appState.launchAtLogin !== false;
+  document.getElementById('chk-notif-mirror').checked = appState.mirrorNotificationsLan !== false;
+  document.getElementById('chk-notif-sound').checked = appState.notifSound !== false;
+  document.getElementById('chk-auto-clip').checked = Boolean(appState.autoSyncClipboard);
+  notifications = await api.getNotifications();
+  clipboardHistory = await api.getClipboardHistory();
+  peerSnapshot = await api.getPeers();
+  renderNotifications();
+  renderClipboardHistory();
+  renderPermissions();
+  renderFocusAndWater();
+  renderFileHistory();
+  renderLanPeers();
+  setupWaterReminder();
+  pollMedia();
+  setInterval(pollMedia, 5000);
+}
+
+init();

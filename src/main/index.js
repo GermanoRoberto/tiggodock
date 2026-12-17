@@ -1,0 +1,775 @@
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const https = require('https');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  screen,
+  Tray,
+  Menu,
+  nativeImage,
+  globalShortcut,
+  clipboard,
+  shell,
+  dialog
+} = require('electron');
+
+const { LocalStore } = require('./store');
+const { LanBridge } = require('./lan-bridge');
+const {
+  getNowPlaying,
+  sendMediaKey,
+  pasteToActiveApp,
+  stripWindowsCaption,
+  applyWindowsRoundRegion,
+  readWindowsNotifications,
+  createDesktopShortcut,
+  unpackedPath,
+  stopPowerShellHost
+} = require('./os-adapter');
+const { convertDataFile, saveBase64ConvertedFile } = require('./converter');
+
+const PEEK_SIZE = { width: 116, height: 7, radius: 4 };
+const COMPACT_SIZE = { width: 300, height: 46, radius: 23 };
+const EXPANDED_SIZE = { width: 472, height: 466, radius: 26 };
+
+let mainWindow = null;
+let tray = null;
+let store = null;
+let lanBridge = null;
+let isExpanded = false;
+let islandMode = 'compact'; // 'peek' | 'compact' | 'expanded'
+let isPinned = false;
+let notifTimer = null;
+let clipboardTimer = null;
+let hoverTimer = null;
+let hideDelayTimer = null;
+let alertHoldUntil = 0;
+let lastClipboardText = '';
+let lastNotifId = 0;
+let notifSeeded = false;
+let recentNotifications = [];
+let notifPolling = false;
+const pendingAgentIds = new Set(); // local + LAN requests still waiting for a decision
+const HOOK_TOKEN_FILE = path.join(os.homedir(), '.tiggo', 'hook-token');
+
+// The Claude hook script reads this token to prove it runs on this machine as this user.
+function writeHookToken(token) {
+  try {
+    fs.mkdirSync(path.dirname(HOOK_TOKEN_FILE), { recursive: true });
+    fs.writeFileSync(HOOK_TOKEN_FILE, token, { encoding: 'utf8', mode: 0o600 });
+  } catch (err) {
+    console.error('Could not write hook token:', err.message);
+  }
+}
+
+function getSizeForMode(mode) {
+  if (mode === 'expanded') return EXPANDED_SIZE;
+  if (mode === 'peek') return PEEK_SIZE;
+  return COMPACT_SIZE;
+}
+
+function getIslandBounds(mode) {
+  const display = screen.getPrimaryDisplay();
+  const workArea = display.bounds;
+  const size = getSizeForMode(mode);
+  const x = Math.round(workArea.x + (workArea.width - size.width) / 2);
+  const y = mode === 'peek' ? workArea.y : workArea.y + (process.platform === 'darwin' ? 4 : 6);
+  return { x, y, width: size.width, height: size.height };
+}
+
+function syncWindowsRegion(mode) {
+  if (process.platform !== 'win32' || !mainWindow || mainWindow.isDestroyed()) return;
+  const size = getSizeForMode(mode);
+  const scale = screen.getPrimaryDisplay().scaleFactor || 1;
+  applyWindowsRoundRegion(
+    mainWindow.getNativeWindowHandle(),
+    size.width,
+    size.height,
+    size.radius,
+    scale
+  ).catch(() => {});
+}
+
+function setIslandMode(mode, reason = 'manual') {
+  const next = ['peek', 'compact', 'expanded'].includes(mode) ? mode : 'compact';
+  islandMode = next;
+  isExpanded = next === 'expanded';
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const bounds = getIslandBounds(next);
+  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  mainWindow.setBounds(bounds, process.platform === 'darwin');
+  syncWindowsRegion(next);
+  if (next === 'expanded') {
+    mainWindow.show();
+  } else if (next === 'compact') {
+    mainWindow.showInactive();
+  }
+  mainWindow.webContents.send('island:mode', { mode: next, reason });
+}
+
+function setWindowExpanded(expanded) {
+  if (expanded) {
+    clearTimeout(hideDelayTimer);
+    setIslandMode('expanded', 'expand');
+  } else {
+    setIslandMode('compact', 'collapse');
+  }
+}
+
+function wakeForAlert(durationMs = 6800, reason = 'alert') {
+  alertHoldUntil = Math.max(alertHoldUntil, Date.now() + durationMs);
+  clearTimeout(hideDelayTimer);
+  if (islandMode === 'peek') {
+    setIslandMode('compact', reason);
+  }
+}
+
+function createTrayIcon() {
+  // 16x16 crisp white circle Tiggo icon embedded as data URL (zero external asset fragility)
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <rect x="2" y="5" width="28" height="22" rx="11" fill="#111318" stroke="#ffffff" stroke-width="2"/>
+    <circle cx="11.5" cy="16" r="2.4" fill="#ffffff"/>
+    <circle cx="20.5" cy="16" r="2.4" fill="#ffffff"/>
+  </svg>`;
+  return nativeImage.createFromDataURL(
+    `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+  );
+}
+
+function createWindow() {
+  const initialMode = store && store.getAll().autoHide ? 'peek' : 'compact';
+  islandMode = initialMode;
+  const bounds = getIslandBounds(initialMode);
+  mainWindow = new BrowserWindow({
+    ...bounds,
+    title: '',
+    type: process.platform === 'win32' ? 'toolbar' : undefined,
+    frame: false,
+    transparent: true,
+    thickFrame: false,
+    roundedCorners: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    hasShadow: false,
+    autoHideMenuBar: true,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  // Never navigate away from the island or open new windows (defence in depth vs. injected content)
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  mainWindow.setMenu(null);
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  if (process.platform === 'darwin') {
+    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    if (process.platform === 'win32') {
+      stripWindowsCaption(mainWindow.getNativeWindowHandle())
+        .then(() => syncWindowsRegion(islandMode))
+        .catch(() => {});
+    }
+    mainWindow.webContents.send('island:mode', { mode: islandMode, reason: 'init' });
+  });
+
+  mainWindow.on('blur', () => {
+    if (store && store.getAll().autoCollapseOnBlur && isExpanded && !isPinned) {
+      const target = store.getAll().autoHide ? 'peek' : 'compact';
+      setIslandMode(target, 'blur');
+      return;
+    }
+    if (process.platform === 'win32') {
+      syncWindowsRegion(islandMode);
+    }
+  });
+
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+function applyLaunchAtLogin(enabled) {
+  const openAtLogin = Boolean(enabled);
+  try {
+    if (process.platform === 'win32') {
+      const settings = app.isPackaged
+        ? { openAtLogin }
+        : // Windows does not quote args in the Run entry: "TI Camilo" would split at the space
+          { openAtLogin, path: process.execPath, args: [`"${app.getAppPath()}"`] };
+      app.setLoginItemSettings(settings);
+    } else if (process.platform === 'darwin') {
+      app.setLoginItemSettings({ openAtLogin });
+    }
+    store.update({ launchAtLogin: openAtLogin });
+    rebuildTrayMenu();
+    return { ok: true, launchAtLogin: openAtLogin };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function rebuildTrayMenu() {
+  if (!tray) return;
+  const st = store.getAll();
+  const menu = Menu.buildFromTemplate([
+    {
+      label: 'Mostrar / Expandir Tiggo',
+      click: () => {
+        if (mainWindow) {
+          mainWindow.show();
+          setWindowExpanded(true);
+          mainWindow.webContents.send('shortcut:toggle', { expanded: true });
+        }
+      }
+    },
+    {
+      label: process.platform === 'darwin' ? 'Iniciar com o macOS' : 'Iniciar com o Windows',
+      type: 'checkbox',
+      checked: Boolean(st.launchAtLogin),
+      click: (item) => {
+        applyLaunchAtLogin(item.checked);
+      }
+    },
+    {
+      label: 'Auto-ocultar no topo',
+      type: 'checkbox',
+      checked: st.autoHide !== false,
+      click: (item) => {
+        store.update({ autoHide: item.checked });
+        if (!item.checked && islandMode === 'peek') {
+          setIslandMode('compact', 'setting');
+        }
+        rebuildTrayMenu();
+      }
+    },
+    {
+      label: 'Criar atalho na Área de Trabalho',
+      visible: process.platform === 'win32',
+      click: async () => {
+        await createDesktopShortcut(app.getAppPath(), process.execPath, app.isPackaged);
+      }
+    },
+    { type: 'separator' },
+    {
+      label: 'Simular Notificação WhatsApp',
+      click: () => {
+        pushNotification({
+          id: Date.now(),
+          app: 'WhatsApp',
+          category: 'whatsapp',
+          title: 'WhatsApp • Teste',
+          body: 'Fala! O Tiggo já está capturando suas notificações.',
+          arrivalTime: Date.now()
+        }, true);
+      }
+    },
+    {
+      label: 'Simular Pedido do Claude Code',
+      click: () => {
+        if (lanBridge) {
+          lanBridge.createPermissionRequest({
+            agent: 'Claude Code',
+            project: 'tiggo',
+            command: 'npm test',
+            detail: 'Executar suíte de testes local'
+          });
+        }
+      }
+    },
+    { type: 'separator' },
+    {
+      label: 'Sair do Tiggo',
+      click: () => {
+        app.isQuiting = true;
+        app.quit();
+      }
+    }
+  ]);
+  tray.setContextMenu(menu);
+}
+
+function createTray() {
+  tray = new Tray(createTrayIcon());
+  tray.setToolTip('Tiggo (inspired by Coucou)');
+  rebuildTrayMenu();
+  tray.on('click', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isVisible()) {
+      setWindowExpanded(!isExpanded);
+      mainWindow.webContents.send('shortcut:toggle', { expanded: isExpanded });
+    } else {
+      mainWindow.show();
+    }
+  });
+}
+
+function pushNotification(item, isLive = true) {
+  const st = store.getAll();
+  const muted = Array.isArray(st.mutedApps) ? st.mutedApps : [];
+  if (muted.includes(item.app)) return;
+
+  recentNotifications = [item, ...recentNotifications.filter((x) => x.id !== item.id)].slice(0, 30);
+
+  if (isLive && mainWindow && !mainWindow.isDestroyed()) {
+    wakeForAlert(6800, 'notif');
+    mainWindow.webContents.send('notif:new', item);
+  }
+  if (isLive && !item.remote && st.mirrorNotificationsLan && lanBridge) {
+    lanBridge.sendNotificationToPeers(item);
+  }
+}
+
+async function pollWindowsNotifications() {
+  if (process.platform !== 'win32' || notifPolling) return;
+  const st = store.getAll();
+  if (st.notificationsEnabled === false) return;
+
+  // Guard: never run two Python readers at once if one is slow
+  notifPolling = true;
+  let res;
+  try {
+    res = await readWindowsNotifications(notifSeeded ? lastNotifId : 0, 15);
+  } finally {
+    notifPolling = false;
+  }
+  if (!res.ok || !Array.isArray(res.items)) return;
+
+  if (!notifSeeded) {
+    notifSeeded = true;
+    res.items.forEach((item) => {
+      if (item.id > lastNotifId) lastNotifId = item.id;
+      pushNotification(item, false);
+    });
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('notif:seed', recentNotifications);
+    }
+    return;
+  }
+
+  for (const item of res.items) {
+    if (item.id > lastNotifId) {
+      lastNotifId = item.id;
+      pushNotification(item, true);
+    }
+  }
+}
+
+function startNotificationWatcher() {
+  if (process.platform !== 'win32') return;
+  pollWindowsNotifications();
+  notifTimer = setInterval(pollWindowsNotifications, 3000);
+}
+
+function fetchLrclib({ track, artist }) {
+  return new Promise((resolve) => {
+    const params = new URLSearchParams();
+    if (track) params.set('track_name', track);
+    if (artist) params.set('artist_name', artist);
+    const url = `https://lrclib.net/api/get?${params.toString()}`;
+
+    const req = https.get(
+      url,
+      {
+        headers: { 'User-Agent': 'Tiggo/1.0 (open-source Dynamic Island app)' },
+        timeout: 6000
+      },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => {
+          if (res.statusCode !== 200) {
+            resolve({ ok: false, error: 'Letra não encontrada no LRCLIB.' });
+            return;
+          }
+          try {
+            const data = JSON.parse(body);
+            resolve({
+              ok: true,
+              trackName: data.trackName,
+              artistName: data.artistName,
+              plainLyrics: data.plainLyrics || '',
+              syncedLyrics: data.syncedLyrics || ''
+            });
+          } catch {
+            resolve({ ok: false, error: 'Resposta inválida do LRCLIB.' });
+          }
+        });
+      }
+    );
+    req.on('error', (err) => resolve({ ok: false, error: err.message }));
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ ok: false, error: 'Tempo esgotado buscando letra.' });
+    });
+  });
+}
+
+function registerIpc() {
+  ipcMain.handle('island:set-expanded', (_e, expanded) => {
+    setWindowExpanded(expanded);
+    return { ok: true, expanded: isExpanded };
+  });
+
+  ipcMain.handle('island:set-pinned', (_e, pinned) => {
+    isPinned = Boolean(pinned);
+    return { ok: true, pinned: isPinned };
+  });
+
+  ipcMain.handle('island:set-autohide', (_e, enabled) => {
+    const val = Boolean(enabled);
+    const updated = store.update({ autoHide: val });
+    rebuildTrayMenu();
+    if (!val && islandMode === 'peek') {
+      setIslandMode('compact', 'setting');
+    }
+    return updated;
+  });
+
+  ipcMain.handle('system:set-autostart', (_e, enabled) => applyLaunchAtLogin(enabled));
+  ipcMain.handle('system:create-shortcut', () =>
+    createDesktopShortcut(app.getAppPath(), process.execPath, app.isPackaged)
+  );
+
+  ipcMain.handle('notif:list', () => recentNotifications);
+  ipcMain.handle('notif:clear', () => {
+    recentNotifications = [];
+    return { ok: true };
+  });
+  ipcMain.handle('notif:simulate', () => {
+    pushNotification({
+      id: Date.now(),
+      app: 'WhatsApp',
+      category: 'whatsapp',
+      title: 'WhatsApp • Mensagem',
+      body: 'Notificação de teste chegando direto no Tiggo!',
+      arrivalTime: Date.now()
+    }, true);
+    return { ok: true };
+  });
+  ipcMain.handle('notif:toggle-mute', (_e, appName) => {
+    const st = store.getAll();
+    const muted = new Set(Array.isArray(st.mutedApps) ? st.mutedApps : []);
+    if (muted.has(appName)) muted.delete(appName);
+    else muted.add(appName);
+    return store.update({ mutedApps: Array.from(muted) });
+  });
+
+  ipcMain.handle('island:hide', () => {
+    if (mainWindow) mainWindow.hide();
+    return { ok: true };
+  });
+
+  ipcMain.handle('app:quit', () => {
+    app.isQuiting = true;
+    app.quit();
+    return { ok: true };
+  });
+
+  ipcMain.handle('store:get', () => store.getAll());
+  ipcMain.handle('store:update', (_e, partial) => store.updateFromRenderer(partial));
+  ipcMain.handle('water:increment', (_e, delta) => store.incrementWater(delta));
+
+  // Media & Lyrics
+  ipcMain.handle('media:now-playing', () => getNowPlaying());
+  ipcMain.handle('media:control', (_e, action) => sendMediaKey(action));
+  ipcMain.handle('media:lyrics', (_e, query) => fetchLrclib(query));
+
+  // Agents
+  ipcMain.handle('agent:resolve', (_e, { id, decision }) => lanBridge.resolvePermission(id, decision));
+  ipcMain.handle('agent:simulate', () => {
+    const { id } = lanBridge.createPermissionRequest({
+      agent: 'Claude Code',
+      project: 'meu-projeto',
+      command: 'git push origin main',
+      detail: 'Solicitação de exemplo enviada para testar aprovação em 1 clique'
+    });
+    return { ok: true, id };
+  });
+  ipcMain.handle('agent:hook-snippet', () => {
+    // In the installed app the script lives in app.asar.unpacked (see asarUnpack)
+    const hookScript = unpackedPath(path.join(app.getAppPath(), 'scripts', 'claude-hook.js'));
+    return {
+      hookScript,
+      snippet: JSON.stringify(
+        {
+          hooks: {
+            PreToolUse: [
+              {
+                matcher: 'Bash',
+                // Claude Code kills hooks after 60 s by default; Tiggo waits up to 120 s
+                hooks: [{ type: 'command', command: `node "${hookScript}"`, timeout: 130 }]
+              }
+            ]
+          }
+        },
+        null,
+        2
+      )
+    };
+  });
+
+  // Voice & Clipboard
+  ipcMain.handle('clipboard:write', (_e, text) => {
+    const str = String(text || '');
+    lastClipboardText = str;
+    clipboard.writeText(str);
+    return { ok: true };
+  });
+  ipcMain.handle('clipboard:read', () => clipboard.readText());
+  ipcMain.handle('clipboard:history', () => store.getAll().clipboardHistory || []);
+  ipcMain.handle('clipboard:clear-history', () => {
+    store.clearClipboardHistory();
+    return [];
+  });
+  ipcMain.handle('voice:commit', async (_e, { text, autoPaste }) => {
+    clipboard.writeText(String(text || ''));
+    if (autoPaste) {
+      setWindowExpanded(false);
+      if (mainWindow) mainWindow.blur();
+      await pasteToActiveApp();
+    }
+    return { ok: true };
+  });
+
+  // File Converter
+  ipcMain.handle('converter:data', (_e, { inputPath, targetFormat }) => {
+    const result = convertDataFile(inputPath, targetFormat);
+    store.addConversion({
+      input: path.basename(inputPath),
+      output: path.basename(result.outPath),
+      outPath: result.outPath,
+      format: targetFormat
+    });
+    return { ok: true, ...result };
+  });
+
+  ipcMain.handle('converter:image', (_e, { inputPath, targetFormat, base64Data }) => {
+    const result = saveBase64ConvertedFile(inputPath, targetFormat, base64Data);
+    store.addConversion({
+      input: path.basename(inputPath),
+      output: path.basename(result.outPath),
+      outPath: result.outPath,
+      format: targetFormat
+    });
+    return { ok: true, ...result };
+  });
+
+  ipcMain.handle('file:reveal', (_e, filePath) => {
+    if (filePath) shell.showItemInFolder(filePath);
+    return { ok: true };
+  });
+
+  // LAN Sync (Windows <-> Hackintosh)
+  ipcMain.handle('lan:peers', () => lanBridge.getPeerSnapshot());
+  ipcMain.handle('lan:connect', (_e, { address, pin }) => lanBridge.connectToPeer(address, pin));
+  ipcMain.handle('lan:disconnect', (_e, address) => lanBridge.disconnectPeer(address));
+  ipcMain.handle('lan:send-clipboard', (_e, text) => {
+    const payload = text || clipboard.readText();
+    return lanBridge.sendClipboardToPeers(payload);
+  });
+  ipcMain.handle('lan:wave', () => lanBridge.sendWaveToPeers());
+  ipcMain.handle('lan:send-file', (_e, { address, filePath }) =>
+    // sendFileToPeer only accepts peers that are connected and paired
+    lanBridge.sendFileToPeer(String(address || ''), String(filePath || ''))
+  );
+}
+
+function wireLanEvents() {
+  const send = (ch, data) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(ch, data);
+    }
+  };
+
+  lanBridge.on('agent-permission', (reqObj) => {
+    pendingAgentIds.add(reqObj.id);
+    if (store.getAll().autoExpandOnAgent) {
+      setWindowExpanded(true);
+    } else {
+      // Always leave the peek bar so the request is visible
+      wakeForAlert(8000, 'agent');
+    }
+    send('agent:permission', reqObj);
+  });
+
+  lanBridge.on('agent-permission-resolved', (data) => {
+    pendingAgentIds.delete(data.id);
+    send('agent:permission-resolved', data);
+  });
+  lanBridge.on('peers-updated', (snapshot) => send('lan:peers-updated', snapshot));
+  lanBridge.on('file-received', (info) => {
+    setWindowExpanded(true);
+    send('lan:file-received', info);
+  });
+  lanBridge.on('remote-clipboard', (msg) => {
+    if (msg.text) {
+      lastClipboardText = msg.text;
+      clipboard.writeText(msg.text);
+      const updated = store.addClipboardEntry(msg.text, msg.from || 'LAN');
+      send('clipboard:updated', updated.clipboardHistory);
+    }
+    send('lan:remote-clipboard', msg);
+  });
+  lanBridge.on('remote-wave', (msg) => {
+    wakeForAlert(4500, 'wave');
+    send('lan:remote-wave', msg);
+  });
+  lanBridge.on('remote-notification', (msg) => {
+    if (msg && msg.notif) {
+      pushNotification({ ...msg.notif, remote: true }, true);
+    }
+  });
+}
+
+// Only one Tiggo at a time: a second launch just shows the island that is already running
+const gotInstanceLock = app.requestSingleInstanceLock();
+if (!gotInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) setWindowExpanded(true);
+  });
+}
+
+app.whenReady().then(async () => {
+  if (!gotInstanceLock) return;
+  store = new LocalStore(app.getPath('userData'));
+  lanBridge = new LanBridge(store);
+  writeHookToken(lanBridge.getHookToken());
+
+  try {
+    await lanBridge.start();
+  } catch (err) {
+    console.error('LAN Bridge start error:', err.message);
+    if (err.code === 'EADDRINUSE') {
+      dialog.showErrorBox('Tiggo', 'A porta 3847 já está em uso (outro Tiggo aberto?). A sincronização LAN e o hook ficam desligados até fechar o outro.');
+    }
+  }
+
+  registerIpc();
+  wireLanEvents();
+  createWindow();
+  createTray();
+  applyLaunchAtLogin(store.getAll().launchAtLogin !== false);
+  startNotificationWatcher();
+  startClipboardWatcher();
+  startHoverSensor();
+
+  // Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Hackintosh)
+  globalShortcut.register('CommandOrControl+Shift+Space', () => {
+    if (!mainWindow) return;
+    mainWindow.show();
+    setWindowExpanded(true);
+    mainWindow.webContents.send('shortcut:voice');
+  });
+
+  globalShortcut.register('CommandOrControl+Shift+I', () => {
+    if (!mainWindow) return;
+    mainWindow.show();
+    setWindowExpanded(!isExpanded);
+    mainWindow.webContents.send('shortcut:toggle', { expanded: isExpanded });
+  });
+
+  screen.on('display-metrics-changed', () => setIslandMode(islandMode, 'display'));
+});
+
+function startHoverSensor() {
+  hoverTimer = setInterval(() => {
+    if (!mainWindow || mainWindow.isDestroyed() || !store) return;
+    const st = store.getAll();
+    if (st.autoHide === false) return;
+    if (islandMode === 'expanded') return;
+
+    const pt = screen.getCursorScreenPoint();
+    const display = screen.getPrimaryDisplay();
+    const workArea = display.bounds;
+    const centerX = workArea.x + workArea.width / 2;
+    const withinTopZone = pt.y <= workArea.y + 10 && Math.abs(pt.x - centerX) <= 155;
+    const withinPillZone = pt.y <= workArea.y + 62 && Math.abs(pt.x - centerX) <= 170;
+
+    if (islandMode === 'peek' && withinTopZone) {
+      clearTimeout(hideDelayTimer);
+      hideDelayTimer = null;
+      setIslandMode('compact', 'hover');
+      return;
+    }
+
+    if (islandMode === 'compact') {
+      const hasPendingAgent = pendingAgentIds.size > 0;
+      const holdingAlert = Date.now() < alertHoldUntil;
+      if (withinPillZone || hasPendingAgent || holdingAlert) {
+        clearTimeout(hideDelayTimer);
+        hideDelayTimer = null;
+      } else if (!hideDelayTimer) {
+        hideDelayTimer = setTimeout(() => {
+          hideDelayTimer = null;
+          if (
+            islandMode === 'compact' &&
+            store.getAll().autoHide !== false &&
+            Date.now() >= alertHoldUntil &&
+            pendingAgentIds.size === 0
+          ) {
+            setIslandMode('peek', 'autohide');
+          }
+        }, 1600);
+      }
+    }
+  }, 120);
+}
+
+const SENSITIVE_CLIP_FORMATS = /ExcludeClipboardContentFromMonitorProcessing|org\.nspasteboard\.(Concealed|Transient)Type/i;
+function isSensitiveClipboard() {
+  try {
+    return clipboard.availableFormats().some((f) => SENSITIVE_CLIP_FORMATS.test(f));
+  } catch {
+    return false;
+  }
+}
+
+function startClipboardWatcher() {
+  lastClipboardText = clipboard.readText() || '';
+  clipboardTimer = setInterval(() => {
+    const current = clipboard.readText() || '';
+    if (!current || current === lastClipboardText) return;
+    lastClipboardText = current;
+    // Password managers mark secrets as "do not record"; never store or sync them
+    if (isSensitiveClipboard()) return;
+    const updated = store.addClipboardEntry(current, 'Local');
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('clipboard:updated', updated.clipboardHistory);
+    }
+    if (updated.autoSyncClipboard && lanBridge) {
+      lanBridge.sendClipboardToPeers(current);
+    }
+  }, 1500);
+}
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (notifTimer) clearInterval(notifTimer);
+  if (clipboardTimer) clearInterval(clipboardTimer);
+  if (hoverTimer) clearInterval(hoverTimer);
+  if (hideDelayTimer) clearTimeout(hideDelayTimer);
+  if (lanBridge) lanBridge.stop();
+  stopPowerShellHost();
+  if (store) store.flush();
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});

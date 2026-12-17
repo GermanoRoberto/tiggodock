@@ -1,0 +1,97 @@
+# Tiggo 🐱
+
+Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Windows 10/11** e **macOS / Hackintosh (Intel x64 & Apple Silicon)**, com sincronização em rede local (LAN) entre as duas máquinas.
+
+> **Créditos e Referência:** O **Tiggo** é inspirado e referencia oficialmente o **[Coucou](https://github.com/Louis-CFM/coucou)** (criado por Louis Raillé, licença MIT), expandindo o conceito com utilitários gratuitos para o dia a dia e ponte LAN nativa entre Windows e Hackintosh.
+
+---
+
+## ✨ Recursos (100% Gratuitos)
+
+| Módulo | O que faz |
+| :--- | :--- |
+| **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 4 pelagens (**Branquinho**, **Laranjinha/Tigrado**, **Pretinho**, **Cinza**) e som sutil opcional. |
+| **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Hackintosh** via LAN. |
+| **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code** em 1 clique direto pela ilha (via hook local na porta `:3847`) e sincroniza o pedido com o Hackintosh/Windows conectado. |
+| **🎵 Música + Letra** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS/Hackintosh (AppleScript Spotify / Music) e busca letras gratuitamente via **LRCLIB** (sem chave de API). |
+| **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água com meta diária persistida. |
+| **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
+| **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Hackintosh/Windows (`Downloads/TiggoDrop`). |
+| **📋 Clipboard & Sync** | Histórico dos últimos 15 textos copiados + opção de sincronização automática de clipboard entre Windows e Hackintosh. |
+| **⚙️ Sistema** | Iniciar automaticamente com o Windows/macOS, atalho na Área de Trabalho e auto-recolher inteligente com botão **📌 Fixar**. |
+
+---
+
+## ⬇️ Instalar
+
+**Windows** (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.ps1 | iex
+```
+
+**macOS / Hackintosh** (Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.sh | bash
+```
+
+Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.dmg` / `-arm64.dmg`.
+
+> Os comandos de uma linha só funcionam com o repositório **público**. Enquanto for privado, baixe pelo Releases logado no GitHub (ou use `gh release download --repo GermanoRoberto/tiggodock`).
+
+---
+
+## 🚀 Como rodar em desenvolvimento (Windows e Hackintosh)
+
+Pré-requisito: **Node.js 20+** (e Python 3 no Windows para o leitor nativo de notificações).
+
+```bash
+git clone https://github.com/GermanoRoberto/tiggodock.git
+cd tiggodock
+npm install
+npm start
+```
+
+> **Windows (PowerShell):** se o PowerShell bloquear `npm.ps1`, use `npm.cmd install` e `npm.cmd start`.
+
+---
+
+## 📦 Gerar instalador nativo (`.exe` / `.dmg`)
+
+Automático: crie uma tag (`git tag v1.0.1 && git push origin v1.0.1`) e o GitHub Actions gera os instaladores de Windows e Mac e publica no Release. Manual:
+
+```bash
+# Windows (.exe instalador + versão portátil em dist/)
+npm run build:win
+
+# macOS / Hackintosh (.dmg + .zip em dist/)
+npm run build:mac
+```
+
+---
+
+## 🔗 Conectando Windows ↔ Hackintosh (LAN)
+
+1. Abra o **Tiggo** no Windows e no Hackintosh na mesma rede Wi-Fi/cabo.
+2. Abra a aba **Sync**: o outro computador aparece automaticamente por descoberta UDP na rede local (ou conecte manualmente usando `IP:3847`).
+3. Digite no campo **PIN** o código que aparece na aba Sync do outro computador e clique em **Conectar**. Sem o PIN certo a conexão é recusada (5 erros bloqueiam o IP por 1 minuto).
+4. Pronto: pedidos de agentes de IA, notificações, clipboard e arquivos arrastados passam a sincronizar em tempo real.
+
+---
+
+## ⌨️ Atalhos Globais
+
+- `Ctrl + Shift + I` (Win) / `Cmd + Shift + I` (Mac) — Expandir / recolher ilha
+- `Ctrl + Shift + Espaço` (Win) / `Cmd + Shift + Espaço` (Mac) — Iniciar ditado por voz
+- `Esc` — Recolher ilha
+
+## 🧪 Testes
+
+```bash
+npm test
+```
+
+## 📄 Licença
+
+MIT — livre para usar, modificar e compartilhar. Consulte [LICENSE](LICENSE).
