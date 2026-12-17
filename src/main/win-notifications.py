@@ -3,13 +3,54 @@ import os
 import shutil
 import sqlite3
 import sys
+import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
+
+
+_START_CACHE = os.path.join(tempfile.gettempdir(), "tiggo_startapps.json")
+
+
+def start_menu_name(primary_id):
+    """Resolve an AppUserModelID to the name shown in the Start menu (cached, refreshed at most every 10 min)."""
+    if not primary_id or os.name != "nt":
+        return None
+    cache = {}
+    try:
+        with open(_START_CACHE, encoding="utf-8") as fh:
+            cache = json.load(fh)
+    except Exception:
+        pass
+    apps = cache.get("apps", {})
+    if primary_id in apps:
+        return apps[primary_id]
+    if time.time() - cache.get("at", 0) < 600:
+        return None
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command",
+             "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress"],
+            capture_output=True, timeout=8, creationflags=0x08000000,
+        ).stdout.decode("utf-8", errors="ignore")
+        data = json.loads(out or "[]")
+        if isinstance(data, dict):
+            data = [data]
+        apps = {d.get("AppID"): d.get("Name") for d in data if d.get("AppID") and d.get("Name")}
+    except Exception:
+        apps = {}
+    try:
+        with open(_START_CACHE, "w", encoding="utf-8") as fh:
+            json.dump({"at": time.time(), "apps": apps}, fh)
+    except Exception:
+        pass
+    return apps.get(primary_id)
 
 
 def friendly_app(primary_id: str):
     pid = (primary_id or "").lower()
-    if "whatsapp" in pid:
+    # Store WhatsApp ships as 5319275A.51895FA4EA97F (no "whatsapp" in the id)
+    if "whatsapp" in pid or pid.startswith("5319275a."):
         return ("WhatsApp", "whatsapp")
     if "outlook" in pid or "windowscommunicationsapps" in pid or "thunderbird" in pid or "mail" in pid:
         return ("E-mail", "mail")
@@ -29,6 +70,9 @@ def friendly_app(primary_id: str):
         return ("Firefox", "browser")
     if "spotify" in pid:
         return ("Spotify", "music")
+    start_name = start_menu_name(primary_id)
+    if start_name:
+        return (start_name, "app")
     clean = (primary_id or "App").split("!")[0].split("_")[0]
     parts = [p for p in clean.split(".") if p and not p.isdigit()]
     return (parts[-1] if parts else "Sistema", "app")
@@ -118,7 +162,7 @@ def main():
             )
 
         items.reverse()
-        print(json.dumps({"ok": True, "items": items}, ensure_ascii=False))
+        print(json.dumps({"ok": True, "items": items}))
     except Exception as exc:
         print(json.dumps({"ok": False, "items": [], "error": str(exc)}))
     finally:
