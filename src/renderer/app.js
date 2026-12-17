@@ -432,9 +432,10 @@ function renderPermissions() {
 
 document.getElementById('btn-sim-agent').addEventListener('click', () => api.simulatePermission());
 document.getElementById('btn-copy-hook').addEventListener('click', async () => {
-  const { snippet } = await api.getHookSnippet();
+  const agent = document.getElementById('sel-hook-agent').value;
+  const { snippet, file } = await api.getHookSnippet(agent);
   await api.copyText(snippet);
-  showToast('Snippet de hook do Claude Code copiado! Cole em ~/.claude/settings.json');
+  showToast(`Hook copiado! Cole em ${file} (junte com o que já existir).`, 5000);
   setMood('happy', 1500);
 });
 

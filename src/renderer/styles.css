@@ -705,3 +705,5 @@ html, body {
 .muted { font-size: 11px; color: var(--text-muted); }
 .mt { margin-top: 4px; }
 .hidden { display: none !important; }
+
+.hook-select { flex: 0 0 auto; width: auto; padding: 4px 6px; }

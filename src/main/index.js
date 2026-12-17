@@ -500,27 +500,32 @@ function registerIpc() {
     });
     return { ok: true, id };
   });
-  ipcMain.handle('agent:hook-snippet', () => {
-    // In the installed app the script lives in app.asar.unpacked (see asarUnpack)
-    const hookScript = unpackedPath(path.join(app.getAppPath(), 'scripts', 'claude-hook.js'));
-    return {
-      hookScript,
-      snippet: JSON.stringify(
-        {
-          hooks: {
-            PreToolUse: [
-              {
-                matcher: 'Bash',
-                // Claude Code kills hooks after 60 s by default; Tiggo waits up to 120 s
-                hooks: [{ type: 'command', command: `node "${hookScript}"`, timeout: 130 }]
-              }
-            ]
-          }
-        },
-        null,
-        2
-      )
+  ipcMain.handle('agent:hook-snippet', (_e, agent = 'claude') => {
+    // In the installed app the scripts live in app.asar.unpacked (see asarUnpack)
+    const script = unpackedPath(path.join(app.getAppPath(), 'scripts', 'agent-hook.js'));
+    const cmd = (name) => `node "${script}" --agent ${name}`;
+    const snippets = {
+      claude: {
+        file: '~/.claude/settings.json',
+        // Claude Code kills hooks after 60 s by default; Tiggo waits up to 120 s
+        json: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: cmd('claude'), timeout: 130 }] }] } }
+      },
+      codex: {
+        file: '~/.codex/hooks.json',
+        json: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: cmd('codex'), timeout: 130 }] }] }
+      },
+      gemini: {
+        file: '~/.gemini/settings.json',
+        // Gemini CLI timeout is in milliseconds
+        json: { hooks: { BeforeTool: [{ matcher: 'run_shell_command', hooks: [{ type: 'command', command: cmd('gemini'), timeout: 130000 }] }] } }
+      },
+      antigravity: {
+        file: '~/.gemini/config/hooks.json',
+        json: { tiggo: { PreToolUse: [{ matcher: 'run_command', hooks: [{ type: 'command', command: cmd('antigravity'), timeout: 130 }] }] } }
+      }
     };
+    const pick = snippets[agent] || snippets.claude;
+    return { hookScript: script, file: pick.file, snippet: JSON.stringify(pick.json, null, 2) };
   });
 
   // Voice & Clipboard

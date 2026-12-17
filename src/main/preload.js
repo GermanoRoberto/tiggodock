@@ -21,7 +21,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   // Agents & Claude Hook
   resolvePermission: (id, decision) => ipcRenderer.invoke('agent:resolve', { id, decision }),
   simulatePermission: () => ipcRenderer.invoke('agent:simulate'),
-  getHookSnippet: () => ipcRenderer.invoke('agent:hook-snippet'),
+  getHookSnippet: (agent) => ipcRenderer.invoke('agent:hook-snippet', agent),
 
   // Voice & Clipboard
   copyAndPasteText: (text, autoPaste) => ipcRenderer.invoke('voice:commit', { text, autoPaste }),

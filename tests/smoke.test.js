@@ -154,6 +154,17 @@ async function run() {
     macBridge.resolvePermission(JSON.parse(okHook.body).id, 'deny');
     console.log('✓ Hook endpoint token/JSON checks passed');
 
+    // Agent hook formats (Claude, Codex, Gemini CLI, Antigravity)
+    const { parseInput, formatDecision } = require('../scripts/agent-hook');
+    assert.strictEqual(parseInput('antigravity', { toolCall: { name: 'run_command', args: { CommandLine: 'npm test' } }, cwd: '/x/app' }).command, 'npm test');
+    assert.strictEqual(parseInput('gemini', { tool_name: 'run_shell_command', tool_input: { command: 'ls' } }).command, 'ls');
+    assert.strictEqual(formatDecision('claude', 'allow').hookSpecificOutput.permissionDecision, 'allow');
+    assert.strictEqual(formatDecision('antigravity', 'allow').decision, 'auto_approve');
+    assert.strictEqual(formatDecision('gemini', 'deny').decision, 'deny');
+    assert.strictEqual(formatDecision('codex', 'allow'), null);
+    assert.strictEqual(formatDecision('claude', 'timeout'), null);
+    console.log('✓ Agent hook formats passed');
+
     // LAN Notification Mirror test (Windows WhatsApp -> Hackintosh)
     const mirroredNotif = await new Promise((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('Notification mirror timeout')), 3000);

@@ -108,10 +108,16 @@
         <div id="permission-list" class="stack"></div>
         <div id="agents-empty" class="empty-card">
           <div class="empty-title">Nenhum pedido pendente</div>
-          <div class="empty-sub">Conecte o hook do Claude Code ou outro agente na porta local <code>:3847</code>. Pedidos também sincronizam com seu Hackintosh.</div>
+          <div class="empty-sub">Conecte o hook do Claude Code, Antigravity, Gemini CLI ou Codex na porta local <code>:3847</code>. Pedidos também sincronizam com seu Hackintosh.</div>
           <div class="btn-row">
             <button id="btn-sim-agent" class="btn primary">Simular Pedido</button>
-            <button id="btn-copy-hook" class="btn ghost">Copiar Hook Claude</button>
+            <select id="sel-hook-agent" class="input hook-select" title="Agente de IA">
+              <option value="claude">Claude Code</option>
+              <option value="antigravity">Antigravity</option>
+              <option value="gemini">Gemini CLI</option>
+              <option value="codex">Codex</option>
+            </select>
+            <button id="btn-copy-hook" class="btn ghost">Copiar Hook</button>
           </div>
         </div>
       </section>
