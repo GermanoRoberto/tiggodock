@@ -535,7 +535,8 @@ function registerIpc() {
       claude: {
         file: '~/.claude/settings.json',
         // Claude Code kills hooks after 60 s by default; Tiggo waits up to 120 s
-        json: { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: cmd('claude'), timeout: 130 }] }] } }
+        // On Windows Claude Code runs shell commands through its PowerShell tool
+        json: { hooks: { PreToolUse: [{ matcher: 'Bash|PowerShell', hooks: [{ type: 'command', command: cmd('claude'), timeout: 130 }] }] } }
       },
       codex: {
         file: '~/.codex/hooks.json',
