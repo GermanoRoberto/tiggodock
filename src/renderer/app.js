@@ -181,7 +181,20 @@ function formatTime(sec) {
   return `${m}:${s}`;
 }
 
+// Pill grows when it has a message (alert, agent, music) so the text is not cut
+let pillWide = false;
 function refreshPillSummary() {
+  refreshPillContent();
+  const text = `${pillTitle.textContent} ${pillSub.textContent}`.trim();
+  const wide = text.length > 22;
+  island.classList.toggle('wide', wide);
+  if (wide !== pillWide) {
+    pillWide = wide;
+    api.setPillWide(wide);
+  }
+}
+
+function refreshPillContent() {
   renderHome();
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
@@ -198,7 +211,8 @@ function refreshPillSummary() {
   if (activeNotifBanner) {
     setMood('happy');
     const icon = notifIcon(activeNotifBanner.category);
-    pillTitle.textContent = `${icon} ${activeNotifBanner.app} • ${activeNotifBanner.title}`;
+    const nTitle = activeNotifBanner.title && activeNotifBanner.title !== activeNotifBanner.app ? ` • ${activeNotifBanner.title}` : '';
+    pillTitle.textContent = `${icon} ${activeNotifBanner.app}${nTitle}`;
     pillSub.textContent = activeNotifBanner.body || 'Nova notificação';
     eqBars.classList.add('hidden');
     return;

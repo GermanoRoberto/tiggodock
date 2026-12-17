@@ -38,9 +38,11 @@ const WINDOW_SIZE = { width: 520, height: 470 };
 const ISLAND_SIZE = {
   peek: { width: 120, height: 6 },
   compact: { width: 232, height: 36 },
+  compactWide: { width: 420, height: 36 },
   expanded: { width: 480, height: 430 }
 };
 const HIT_MARGIN = 4;
+let pillWide = false;
 
 let mainWindow = null;
 let tray = null;
@@ -86,7 +88,8 @@ function getWindowBounds() {
 /** Island rectangle on screen for the current mode (top-centre of the primary display). */
 function getIslandRect(mode = islandMode) {
   const { bounds } = screen.getPrimaryDisplay();
-  const size = ISLAND_SIZE[mode] || ISLAND_SIZE.compact;
+  const key = mode === 'compact' && pillWide ? 'compactWide' : mode;
+  const size = ISLAND_SIZE[key] || ISLAND_SIZE.compact;
   return {
     x: bounds.x + (bounds.width - size.width) / 2,
     y: bounds.y,
@@ -442,6 +445,11 @@ function registerIpc() {
   ipcMain.handle('island:set-expanded', (_e, expanded) => {
     setWindowExpanded(expanded);
     return { ok: true, expanded: isExpanded };
+  });
+
+  ipcMain.handle('island:set-wide', (_e, wide) => {
+    pillWide = Boolean(wide);
+    return { ok: true };
   });
 
   ipcMain.handle('island:set-pinned', (_e, pinned) => {

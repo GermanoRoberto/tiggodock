@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   setExpanded: (expanded) => ipcRenderer.invoke('island:set-expanded', expanded),
   setPinned: (pinned) => ipcRenderer.invoke('island:set-pinned', pinned),
   setAutoHide: (enabled) => ipcRenderer.invoke('island:set-autohide', enabled),
+  setPillWide: (wide) => ipcRenderer.invoke('island:set-wide', Boolean(wide)),
   setAutoStart: (enabled) => ipcRenderer.invoke('system:set-autostart', enabled),
   createDesktopShortcut: () => ipcRenderer.invoke('system:create-shortcut'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
