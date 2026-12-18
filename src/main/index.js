@@ -63,6 +63,7 @@ let recentNotifications = [];
 let notifPolling = false;
 let mouseInteractive = null;
 const pendingAgentIds = new Set(); // local + LAN requests still waiting for a decision
+let expandedForAgent = false; // island was opened by an agent request: close it again once answered
 const HOOK_TOKEN_FILE = path.join(os.homedir(), '.tiggo', 'hook-token');
 
 // The Claude hook script reads this token to prove it runs on this machine as this user.
@@ -122,6 +123,7 @@ function setIslandMode(mode, reason = 'manual') {
   const next = ['peek', 'compact', 'expanded'].includes(mode) ? mode : 'compact';
   islandMode = next;
   isExpanded = next === 'expanded';
+  if (!isExpanded) expandedForAgent = false;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
   if (reason === 'display') mainWindow.setBounds(getWindowBounds());
@@ -640,6 +642,7 @@ function wireLanEvents() {
   lanBridge.on('agent-permission', (reqObj) => {
     pendingAgentIds.add(reqObj.id);
     if (store.getAll().autoExpandOnAgent) {
+      if (islandMode !== 'expanded') expandedForAgent = true;
       setWindowExpanded(true);
     } else {
       // Always leave the peek bar so the request is visible
@@ -651,6 +654,8 @@ function wireLanEvents() {
   lanBridge.on('agent-permission-resolved', (data) => {
     pendingAgentIds.delete(data.id);
     send('agent:permission-resolved', data);
+    // Answered: shrink back to the pill instead of staying on the agents screen
+    if (expandedForAgent && pendingAgentIds.size === 0) setWindowExpanded(false);
   });
   lanBridge.on('peers-updated', (snapshot) => send('lan:peers-updated', snapshot));
   lanBridge.on('file-received', (info) => {

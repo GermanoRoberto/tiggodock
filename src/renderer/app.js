@@ -23,6 +23,7 @@ let pinned = false;
 let activeTab = 'notifs';
 let appState = {};
 let pendingPermissions = [];
+let tabBeforeAgent = null; // tab to go back to once agent requests are answered
 let notifications = [];
 let clipboardHistory = [];
 let unreadNotifs = 0;
@@ -306,7 +307,10 @@ window.addEventListener('mousemove', (e) => {
 // Opening the island jumps straight to what is waiting: agent request first, then new alerts
 function toggleFromPill() {
   if (!expanded) {
-    if (pendingPermissions.length > 0) switchTab('agents');
+    if (pendingPermissions.length > 0) {
+      if (activeTab !== 'agents') tabBeforeAgent = activeTab;
+      switchTab('agents');
+    }
     else if (unreadNotifs > 0) switchTab('notifs');
   }
   setExpanded(!expanded);
@@ -470,6 +474,8 @@ function renderPermissions() {
         b.addEventListener('click', async () => {
           await api.resolvePermission(b.dataset.id, b.dataset.act);
           setMood('happy', 1400);
+          // Answered everything: back to the small pill
+          if (pendingPermissions.every((p) => p.id === b.dataset.id)) setExpanded(false);
         });
       });
       list.appendChild(card);
@@ -941,6 +947,7 @@ document.getElementById('btn-lan-wave').addEventListener('click', async () => {
 // --- Subscribe to Main Process events ---
 api.onEvent('agent:permission', (req) => {
   pendingPermissions = [req, ...pendingPermissions.filter((p) => p.id !== req.id)];
+  if (activeTab !== 'agents') tabBeforeAgent = activeTab;
   switchTab('agents');
   // Window size comes from main (island:mode); don't fake "expanded" here
   renderPermissions();
@@ -948,6 +955,10 @@ api.onEvent('agent:permission', (req) => {
 
 api.onEvent('agent:permission-resolved', ({ id }) => {
   pendingPermissions = pendingPermissions.filter((p) => p.id !== id);
+  if (pendingPermissions.length === 0 && tabBeforeAgent && activeTab === 'agents') {
+    switchTab(tabBeforeAgent);
+    tabBeforeAgent = null;
+  }
   renderPermissions();
 });
 
