@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   setExpanded: (expanded) => ipcRenderer.invoke('island:set-expanded', expanded),
   setPinned: (pinned) => ipcRenderer.invoke('island:set-pinned', pinned),
   setAutoHide: (enabled) => ipcRenderer.invoke('island:set-autohide', enabled),
+  setIslandHeight: (height) => ipcRenderer.invoke('island:set-height', height),
+  wakeIsland: () => ipcRenderer.invoke('island:wake'),
   setPillWide: (wide) => ipcRenderer.invoke('island:set-wide', Boolean(wide)),
   setAutoStart: (enabled) => ipcRenderer.invoke('system:set-autostart', enabled),
   createDesktopShortcut: () => ipcRenderer.invoke('system:create-shortcut'),
@@ -14,10 +16,9 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   updateState: (partial) => ipcRenderer.invoke('store:update', partial),
   incrementWater: (delta) => ipcRenderer.invoke('water:increment', delta),
 
-  // Media & Lyrics
+  // Media
   getNowPlaying: () => ipcRenderer.invoke('media:now-playing'),
   mediaControl: (action) => ipcRenderer.invoke('media:control', action),
-  fetchLyrics: (query) => ipcRenderer.invoke('media:lyrics', query),
 
   // Agents & Claude Hook
   resolvePermission: (id, decision) => ipcRenderer.invoke('agent:resolve', { id, decision }),

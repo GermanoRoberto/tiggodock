@@ -39,7 +39,7 @@ html, body {
   left: 50%;
   transform: translateX(-50%);
   width: 480px;
-  height: 430px;
+  height: var(--expanded-h, 430px);
   background: var(--notch);
   border-radius: 0 0 30px 30px;
   overflow: hidden;
@@ -194,8 +194,8 @@ html, body {
 .panel { display: none; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; flex-direction: column; gap: 8px; padding-right: 2px; }
 .panel.active { display: flex; animation: panelIn 0.28s var(--ease); }
 @keyframes panelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.panel::-webkit-scrollbar, .lyrics-box::-webkit-scrollbar { width: 4px; }
-.panel::-webkit-scrollbar-thumb, .lyrics-box::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
+.panel::-webkit-scrollbar { width: 4px; }
+.panel::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
 .panel-bar { display: flex; align-items: center; justify-content: space-between; }
 .panel-title { font-size: 13px; font-weight: 600; }
 
@@ -217,6 +217,7 @@ html, body {
 }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .grid .card { display: flex; flex-direction: column; gap: 6px; min-height: 150px; }
+.grid .card.span-2 { grid-column: span 2; min-height: 0; }
 .card-label { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .card-label .ic { width: 13px; height: 13px; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
@@ -283,13 +284,6 @@ html, body {
 .round-btn:hover { background: rgba(255, 255, 255, 0.13); }
 .round-btn:active { transform: scale(0.9); }
 .round-btn.solid { background: var(--text); color: #000; }
-.lyrics-box {
-  flex: 1; min-height: 90px; overflow-y: auto; white-space: pre-line;
-  font-size: 13px; line-height: 1.6; color: #d9d9de; padding: 4px 2px;
-  user-select: text;
-}
-.lyrics-toolbar { display: flex; gap: 6px; }
-.lyrics-toolbar .input { flex: 1; min-width: 0; }
 
 /* Tools */
 .voice-card { display: flex; flex-direction: column; gap: 8px; }

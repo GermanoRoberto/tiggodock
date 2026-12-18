@@ -91,18 +91,18 @@
       <!-- HOME -->
       <section class="panel active" id="panel-home">
         <div class="grid">
-          <div class="card card-media" id="home-media">
+          <div class="card card-media" id="home-media" data-home="homeMedia">
             <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg> Tocando</div>
             <div class="home-track" id="home-track">Nada tocando</div>
             <div class="home-artist" id="home-artist">Spotify, YouTube ou Apple Music</div>
             <div class="media-controls">
               <button class="round-btn" data-media="prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" class="ic fill"><path d="M7 6v12M18 6.5v11l-8-5.5z"/></svg></button>
-              <button class="round-btn solid" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+              <button class="round-btn solid play-btn" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
               <button class="round-btn" data-media="next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
             </div>
           </div>
 
-          <div class="card card-focus">
+          <div class="card card-focus" data-home="homeFocus">
             <div class="card-label">Foco</div>
             <div class="ring-wrap">
               <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
@@ -117,7 +117,7 @@
             </div>
           </div>
 
-          <div class="card card-water">
+          <div class="card card-water" data-home="homeWater">
             <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg> Água</div>
             <div class="water-count"><span id="water-today">0</span><span class="water-goal">de <span id="water-goal">8</span> copos</span></div>
             <div class="water-dots" id="water-dots"></div>
@@ -127,12 +127,16 @@
             </div>
           </div>
 
-          <div class="card card-agents" id="home-agents">
+          <div class="card card-agents" id="home-agents" data-home="homeAgents">
             <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg> Agentes</div>
             <div class="home-agents-status" id="home-agents-status">Tudo tranquilo</div>
             <div class="home-agents-sub" id="home-agents-sub">Nenhum pedido esperando você.</div>
             <button class="btn ghost sm" id="btn-home-agents">Abrir</button>
           </div>
+        </div>
+        <div id="home-empty" class="empty-card hidden">
+          <div class="empty-title">Tela inicial vazia</div>
+          <div class="empty-sub">Escolha o que aparece aqui em Ajustes › Tela inicial.</div>
         </div>
       </section>
 
@@ -180,15 +184,9 @@
           </div>
           <div class="media-controls">
             <button class="round-btn" id="btn-media-prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" class="ic fill"><path d="M7 6v12M18 6.5v11l-8-5.5z"/></svg></button>
-            <button class="round-btn solid" id="btn-media-play" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg></button>
+            <button class="round-btn solid play-btn" id="btn-media-play" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
             <button class="round-btn" id="btn-media-next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
           </div>
-        </div>
-        <div id="lyrics-box" class="lyrics-box">A letra aparece aqui quando uma música estiver tocando.</div>
-        <div class="lyrics-toolbar">
-          <input id="lyrics-search-track" class="input" placeholder="Música" />
-          <input id="lyrics-search-artist" class="input" placeholder="Artista" />
-          <button id="btn-fetch-lyrics" class="btn ghost sm">Buscar letra</button>
         </div>
       </section>
 
@@ -257,6 +255,14 @@
           <label class="row"><span>Som nos alertas</span><input type="checkbox" class="switch" id="chk-notif-sound" checked /></label>
           <label class="row"><span>Espelhar alertas no outro PC</span><input type="checkbox" class="switch" id="chk-notif-mirror" checked /></label>
           <label class="row"><span>Lembrar de beber água a cada <input type="number" id="inp-water-min" class="input xs" min="5" max="180" value="45" /> min</span><input type="checkbox" class="switch" id="chk-water-reminder" checked /></label>
+        </div>
+
+        <div class="group-label">Tela inicial</div>
+        <div class="card list-card">
+          <label class="row"><span>Música</span><input type="checkbox" class="switch" data-home-toggle="homeMedia" checked /></label>
+          <label class="row"><span>Foco</span><input type="checkbox" class="switch" data-home-toggle="homeFocus" checked /></label>
+          <label class="row"><span>Água</span><input type="checkbox" class="switch" data-home-toggle="homeWater" checked /></label>
+          <label class="row"><span>Agentes</span><input type="checkbox" class="switch" data-home-toggle="homeAgents" checked /></label>
         </div>
 
         <div class="group-label">Clipboard</div>

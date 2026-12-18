@@ -1,7 +1,6 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const https = require('https');
 const {
   app,
   BrowserWindow,
@@ -403,56 +402,21 @@ function startNotificationWatcher() {
   notifTimer = setInterval(pollWindowsNotifications, 3000);
 }
 
-function fetchLrclib({ track, artist }) {
-  return new Promise((resolve) => {
-    const params = new URLSearchParams();
-    if (track) params.set('track_name', track);
-    if (artist) params.set('artist_name', artist);
-    const url = `https://lrclib.net/api/get?${params.toString()}`;
-
-    const req = https.get(
-      url,
-      {
-        headers: { 'User-Agent': 'Tiggo/1.0 (open-source Dynamic Island app)' },
-        timeout: 6000
-      },
-      (res) => {
-        let body = '';
-        res.on('data', (c) => (body += c));
-        res.on('end', () => {
-          if (res.statusCode !== 200) {
-            resolve({ ok: false, error: 'Letra não encontrada no LRCLIB.' });
-            return;
-          }
-          try {
-            const data = JSON.parse(body);
-            resolve({
-              ok: true,
-              trackName: data.trackName,
-              artistName: data.artistName,
-              plainLyrics: data.plainLyrics || '',
-              syncedLyrics: data.syncedLyrics || ''
-            });
-          } catch {
-            resolve({ ok: false, error: 'Resposta inválida do LRCLIB.' });
-          }
-        });
-      }
-    );
-    req.on('error', (err) => resolve({ ok: false, error: err.message }));
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ ok: false, error: 'Tempo esgotado buscando letra.' });
-    });
-  });
-}
-
 function registerIpc() {
   ipcMain.handle('island:set-expanded', (_e, expanded) => {
     setWindowExpanded(expanded);
     return { ok: true, expanded: isExpanded };
   });
 
+  ipcMain.handle('island:set-height', (_e, height) => {
+    const h = Math.round(Number(height));
+    if (h >= 100 && h <= WINDOW_SIZE.height) ISLAND_SIZE.expanded.height = h;
+    return { ok: true };
+  });
+  ipcMain.handle('island:wake', () => {
+    wakeForAlert(8000, 'reminder');
+    return { ok: true };
+  });
   ipcMain.handle('island:set-wide', (_e, wide) => {
     pillWide = Boolean(wide);
     return { ok: true };
@@ -517,10 +481,9 @@ function registerIpc() {
   ipcMain.handle('store:update', (_e, partial) => store.updateFromRenderer(partial));
   ipcMain.handle('water:increment', (_e, delta) => store.incrementWater(delta));
 
-  // Media & Lyrics
+  // Media
   ipcMain.handle('media:now-playing', () => getNowPlaying());
   ipcMain.handle('media:control', (_e, action) => sendMediaKey(action));
-  ipcMain.handle('media:lyrics', (_e, query) => fetchLrclib(query));
 
   // Agents
   ipcMain.handle('agent:resolve', (_e, { id, decision }) => lanBridge.resolvePermission(id, decision));
@@ -739,7 +702,8 @@ function startHoverSensor() {
     if (!mainWindow || mainWindow.isDestroyed() || !store) return;
     // Transparent window: only the island itself takes clicks, the rest passes through
     const overIsland = cursorOverIsland();
-    if (islandMode !== 'expanded') setMouseInteractive(overIsland);
+    // Expanded too: a short panel must not leave a dead (click-blocking) area below it
+    setMouseInteractive(overIsland);
 
     const st = store.getAll();
     if (st.autoHide === false) return;
