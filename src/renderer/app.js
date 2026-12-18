@@ -196,6 +196,7 @@ function refreshPillSummary() {
 
 function refreshPillContent() {
   renderHome();
+  island.classList.remove('clock');
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
   pillBadge.classList.toggle('hidden', count === 0);
@@ -253,6 +254,7 @@ function refreshPillContent() {
   setMood('idle');
   eqBars.classList.add('hidden');
   // Idle: just the time, like a clock living in the notch
+  island.classList.add('clock');
   pillTitle.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   pillSub.textContent = '';
 }

@@ -129,6 +129,18 @@ html, body {
 }
 .pill-sub { flex: 1; min-width: 0; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .island.collapsed .pill-sub:empty { display: none; }
+/* Idle clock: bigger and centered in the notch */
+.island.collapsed.clock .pill-status {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  height: 100%;
+  transform: translateX(-50%);
+  align-items: center;
+  overflow: visible;
+}
+.island.collapsed.clock .pill-right { margin-left: auto; }
+.island.collapsed.clock .pill-title { font-size: 17px; font-weight: 700; letter-spacing: 0; max-width: none; overflow: visible; }
 .pill-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .eq-bars { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
 .eq-bars span { width: 2.5px; height: 100%; background: var(--ok); border-radius: 2px; animation: eq 0.9s ease-in-out infinite; }
