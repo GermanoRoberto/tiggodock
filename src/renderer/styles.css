@@ -154,6 +154,10 @@ html, body {
 }
 .lan-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background 0.3s; }
 .lan-dot.online { background: var(--ok); box-shadow: 0 0 8px rgba(70, 217, 154, 0.7); }
+.priv-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; animation: privPulse 1.8s ease-in-out infinite; }
+.priv-dot.cam { background: #30d158; box-shadow: 0 0 8px rgba(48, 209, 88, 0.85); }
+.priv-dot.mic { background: #ff9f0a; box-shadow: 0 0 8px rgba(255, 159, 10, 0.85); }
+@keyframes privPulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.55; transform: scale(0.84); } }
 
 /* ---------- Expanded body ---------- */
 .expanded-body {

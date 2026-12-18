@@ -12,7 +12,8 @@ const {
   globalShortcut,
   clipboard,
   shell,
-  dialog
+  dialog,
+  powerMonitor
 } = require('electron');
 
 const { LocalStore } = require('./store');
@@ -24,6 +25,7 @@ const {
   stripWindowsCaption,
   readWindowsNotifications,
   createDesktopShortcut,
+  getHardwareStatus,
   unpackedPath,
   stopPowerShellHost
 } = require('./os-adapter');
@@ -52,10 +54,14 @@ let islandMode = 'compact'; // 'peek' | 'compact' | 'expanded'
 let isPinned = false;
 let notifTimer = null;
 let clipboardTimer = null;
+let hardwareTimer = null;
 let hoverTimer = null;
 let hideDelayTimer = null;
 let alertHoldUntil = 0;
 let lastClipboardText = '';
+let lastHardwareStatus = null;
+let hardwarePolling = false;
+let lowBatteryAlerted = false;
 let lastNotifId = 0;
 let notifSeeded = false;
 let recentNotifications = [];
@@ -441,6 +447,10 @@ function registerIpc() {
   ipcMain.handle('system:create-shortcut', () =>
     createDesktopShortcut(app.getAppPath(), process.execPath, app.isPackaged)
   );
+  ipcMain.handle('system:hardware-status', async () => {
+    if (lastHardwareStatus) return lastHardwareStatus;
+    return (await getHardwareStatus()) || null;
+  });
 
   ipcMain.handle('notif:list', () => recentNotifications);
   ipcMain.handle('notif:clear', () => {
@@ -677,6 +687,7 @@ app.whenReady().then(async () => {
   applyLaunchAtLogin(store.getAll().launchAtLogin !== false);
   startNotificationWatcher();
   startClipboardWatcher();
+  startHardwareWatcher();
   startHoverSensor();
 
   // Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Mac)
@@ -754,27 +765,120 @@ function isSensitiveClipboard() {
 }
 
 function startClipboardWatcher() {
-  lastClipboardText = clipboard.readText() || '';
+  try {
+    const initRaw = clipboard.readText();
+    lastClipboardText = typeof initRaw === 'string' ? initRaw : '';
+  } catch {
+    lastClipboardText = '';
+  }
   clipboardTimer = setInterval(() => {
-    const current = clipboard.readText() || '';
-    if (!current || current === lastClipboardText) return;
-    lastClipboardText = current;
-    // Password managers mark secrets as "do not record"; never store or sync them
-    if (isSensitiveClipboard()) return;
-    const updated = store.addClipboardEntry(current, 'Local');
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('clipboard:updated', updated.clipboardHistory);
-    }
-    if (updated.autoSyncClipboard && lanBridge) {
-      lanBridge.sendClipboardToPeers(current);
+    try {
+      const raw = clipboard.readText();
+      const current = typeof raw === 'string' ? raw : '';
+      if (!current || current === lastClipboardText) return;
+      lastClipboardText = current;
+      // Password managers mark secrets as "do not record"; never store or sync them
+      if (isSensitiveClipboard()) return;
+      const updated = store.addClipboardEntry(current, 'Local');
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('clipboard:updated', updated.clipboardHistory);
+        if (updated.clipboardPreview !== false) {
+          const preview = String(current).replace(/\s+/g, ' ').trim().slice(0, 120);
+          if (preview) {
+            wakeForAlert(2600, 'clip');
+            mainWindow.webContents.send('clipboard:preview', { text: preview });
+          }
+        }
+      }
+      if (updated.autoSyncClipboard && lanBridge) {
+        lanBridge.sendClipboardToPeers(current);
+      }
+    } catch {
+      // Ignore transient clipboard read errors (e.g. non-text/locked clipboard)
     }
   }, 1500);
+}
+
+function sendMicroAlert(title, sub = '', kind = 'sys', holdMs = 2600) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const st = store ? store.getAll() : {};
+  if (st.hardwareIndicators === false) return;
+  wakeForAlert(holdMs, kind);
+  mainWindow.webContents.send('system:micro-alert', { title, sub, kind });
+}
+
+async function pollHardwareStatus() {
+  if (process.platform !== 'win32' || hardwarePolling || !store) return;
+  if (store.getAll().hardwareIndicators === false) return;
+  hardwarePolling = true;
+  let next;
+  try {
+    next = await getHardwareStatus();
+  } finally {
+    hardwarePolling = false;
+  }
+  if (!next) return;
+
+  const prev = lastHardwareStatus;
+  lastHardwareStatus = next;
+
+  const changed = !prev ||
+    prev.camActive !== next.camActive ||
+    prev.camApp !== next.camApp ||
+    prev.micActive !== next.micActive ||
+    prev.micApp !== next.micApp ||
+    prev.capsLock !== next.capsLock ||
+    prev.numLock !== next.numLock ||
+    prev.charging !== next.charging ||
+    prev.batteryPct !== next.batteryPct;
+
+  if (changed && mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('hardware:status', next);
+  }
+
+  if (prev) {
+    if (prev.capsLock !== next.capsLock) {
+      sendMicroAlert(next.capsLock ? 'Caps Lock ligado' : 'Caps Lock desligado', 'Teclado', 'key', 2200);
+    } else if (prev.numLock !== next.numLock) {
+      sendMicroAlert(next.numLock ? 'Num Lock ligado' : 'Num Lock desligado', 'Teclado', 'key', 2200);
+    }
+    if (next.hasBattery && next.batteryPct !== null) {
+      if (!next.charging && next.batteryPct <= 20 && !lowBatteryAlerted) {
+        lowBatteryAlerted = true;
+        sendMicroAlert(`Bateria baixa · ${next.batteryPct}%`, 'Conecte o carregador', 'battery', 4500);
+      } else if (next.charging || next.batteryPct > 25) {
+        lowBatteryAlerted = false;
+      }
+    }
+  }
+}
+
+function startHardwareWatcher() {
+  if (process.platform !== 'win32') return;
+  pollHardwareStatus();
+  hardwareTimer = setInterval(pollHardwareStatus, 1800);
+
+  powerMonitor.on('on-ac', () => {
+    const pct = lastHardwareStatus && lastHardwareStatus.batteryPct !== null
+      ? ` · ${lastHardwareStatus.batteryPct}%`
+      : '';
+    sendMicroAlert(`Carregador conectado${pct}`, 'Energia', 'power', 2800);
+    pollHardwareStatus();
+  });
+  powerMonitor.on('on-battery', () => {
+    const pct = lastHardwareStatus && lastHardwareStatus.batteryPct !== null
+      ? ` · ${lastHardwareStatus.batteryPct}%`
+      : '';
+    sendMicroAlert(`Na bateria${pct}`, 'Energia', 'power', 2800);
+    pollHardwareStatus();
+  });
 }
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   if (notifTimer) clearInterval(notifTimer);
   if (clipboardTimer) clearInterval(clipboardTimer);
+  if (hardwareTimer) clearInterval(hardwareTimer);
   if (hoverTimer) clearInterval(hoverTimer);
   if (hideDelayTimer) clearTimeout(hideDelayTimer);
   if (lanBridge) lanBridge.stop();

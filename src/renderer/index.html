@@ -61,6 +61,8 @@
       </div>
 
       <div class="pill-right">
+        <span id="cam-dot" class="priv-dot cam hidden" title="Câmera em uso"></span>
+        <span id="mic-dot" class="priv-dot mic hidden" title="Microfone em uso"></span>
         <div id="eq-bars" class="eq-bars hidden" aria-hidden="true">
           <span></span><span></span><span></span>
         </div>
@@ -267,6 +269,7 @@
 
         <div class="group-label">Clipboard</div>
         <div class="card list-card">
+          <label class="row"><span>Preview rápido na ilha ao copiar</span><input type="checkbox" class="switch" id="chk-clip-preview" checked /></label>
           <label class="row"><span>Sincronizar com o outro PC</span><input type="checkbox" class="switch" id="chk-auto-clip" /></label>
           <div id="clip-history-list" class="history-list"></div>
           <div class="row"><span class="muted">Últimos 15 textos copiados</span><button id="btn-clip-clear" class="link-btn">Limpar</button></div>
@@ -274,6 +277,7 @@
 
         <div class="group-label">Sistema</div>
         <div class="card list-card">
+          <label class="row"><span>Indicadores câmera/mic e alertas (Caps, bateria)</span><input type="checkbox" class="switch" id="chk-hw-indicators" checked /></label>
           <label class="row"><span>Esconder no topo quando não estiver usando</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
           <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
           <div class="row"><span>Atalho na Área de Trabalho</span><button id="btn-shortcut" class="btn ghost sm">Criar</button></div>

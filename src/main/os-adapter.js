@@ -26,6 +26,8 @@ public class TiggoWin {
   public static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool bRedraw);
   [DllImport("user32.dll")]
   public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll")]
+  public static extern short GetKeyState(int nVirtKey);
 }
 "@
 try {
@@ -412,6 +414,94 @@ $lnk
   return res.ok ? { ok: true, path: res.stdout } : { ok: false, error: res.error || 'Falha ao criar atalho.' };
 }
 
+function cleanDeviceAppName(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // NonPackaged keys use '#' instead of '\' (e.g. C:#Program Files#...#chrome.exe)
+  const norm = s.replace(/#/g, '\\');
+  const base = norm.split(/[\\/]/).pop() || norm;
+  // Store packages look like "Microsoft.WindowsCamera_8wekyb3d8bbwe"
+  const noExe = base.replace(/\.exe$/i, '').split('_')[0];
+  const parts = noExe.split('.');
+  return (parts.length > 1 ? parts[parts.length - 1] : noExe).slice(0, 32);
+}
+
+function parseHardwareStatus(raw) {
+  if (!raw) return null;
+  try {
+    const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!p || typeof p !== 'object') return null;
+    const batteryPct = typeof p.batteryPct === 'number' && Number.isFinite(p.batteryPct)
+      ? Math.max(0, Math.min(100, Math.round(p.batteryPct)))
+      : null;
+    return {
+      camActive: Boolean(p.camActive),
+      camApp: cleanDeviceAppName(p.camApp),
+      micActive: Boolean(p.micActive),
+      micApp: cleanDeviceAppName(p.micApp),
+      capsLock: Boolean(p.capsLock),
+      numLock: Boolean(p.numLock),
+      hasBattery: Boolean(p.hasBattery),
+      charging: Boolean(p.charging),
+      batteryPct
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function getHardwareStatus() {
+  if (process.platform !== 'win32') return null;
+  const psScript = `
+$ErrorActionPreference = 'SilentlyContinue'
+function Find-ActiveDevice($dev) {
+  $roots = @(
+    "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\$dev",
+    "HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\$dev\\NonPackaged"
+  )
+  foreach ($r in $roots) {
+    if (-not (Test-Path $r)) { continue }
+    foreach ($k in (Get-ChildItem $r)) {
+      if ($k.PSChildName -eq 'NonPackaged') { continue }
+      $p = Get-ItemProperty $k.PSPath
+      if ($null -ne $p.LastUsedTimeStart -and [int64]$p.LastUsedTimeStart -gt 0 -and [int64]$p.LastUsedTimeStop -eq 0) {
+        return $k.PSChildName
+      }
+    }
+  }
+  return ''
+}
+$camApp = Find-ActiveDevice 'webcam'
+$micApp = Find-ActiveDevice 'microphone'
+$caps = (([TiggoWin]::GetKeyState(0x14) -band 1) -ne 0)
+$num  = (([TiggoWin]::GetKeyState(0x90) -band 1) -ne 0)
+$hasBat = $false; $chg = $false; $pct = $null
+try {
+  Add-Type -AssemblyName System.Windows.Forms | Out-Null
+  $ps = [System.Windows.Forms.SystemInformation]::PowerStatus
+  if ($ps.BatteryChargeStatus -ne [System.Windows.Forms.BatteryChargeStatus]::NoSystemBattery -and $ps.BatteryLifePercent -le 1.0) {
+    $hasBat = $true
+    $chg = ($ps.PowerLineStatus -eq [System.Windows.Forms.PowerLineStatus]::Online)
+    $pct = [math]::Round($ps.BatteryLifePercent * 100)
+  }
+} catch {}
+[PSCustomObject]@{
+  camActive = ($camApp -ne '')
+  camApp = $camApp
+  micActive = ($micApp -ne '')
+  micApp = $micApp
+  capsLock = $caps
+  numLock = $num
+  hasBattery = $hasBat
+  charging = $chg
+  batteryPct = $pct
+} | ConvertTo-Json -Compress
+`;
+  const res = await psHost.run(psScript, { key: 'hw-status', timeout: 4500 });
+  if (!res.ok || !res.stdout) return null;
+  return parseHardwareStatus(res.stdout);
+}
+
 module.exports = {
   getLocalIPv4Addresses,
   getPlatformLabel,
@@ -422,6 +512,8 @@ module.exports = {
   applyWindowsRoundRegion,
   readWindowsNotifications,
   createDesktopShortcut,
+  getHardwareStatus,
+  parseHardwareStatus,
   unpackedPath,
   stopPowerShellHost: () => psHost.stop()
 };
