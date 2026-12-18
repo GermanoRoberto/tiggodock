@@ -25,9 +25,10 @@ Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Wi
 | :--- | :--- |
 | **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 4 pelagens (**Branquinho**, **Laranjinha/Tigrado**, **Pretinho**, **Cinza**) e som sutil opcional. |
 | **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
-| **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code** em 1 clique direto pela ilha (via hook local na porta `:3847`) e sincroniza o pedido com o Mac/Windows conectado. |
-| **🎵 Música + Letra** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (AppleScript Spotify / Music) e busca letras gratuitamente via **LRCLIB** (sem chave de API). |
-| **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água com meta diária persistida. |
+| **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
+| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player compacto: anterior, tocar/pausar (mostra o estado real) e próxima. |
+| **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
+| **🏠 Tela inicial** | Escolha em Ajustes quais cards aparecem (Música, Foco, Água, Agentes); a ilha encolhe para caber só o que está ligado. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |
 | **📋 Clipboard & Sync** | Histórico dos últimos 15 textos copiados + opção de sincronização automática de clipboard entre Windows e Mac. |
