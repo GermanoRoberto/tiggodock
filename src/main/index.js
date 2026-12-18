@@ -28,6 +28,7 @@ const {
   stopPowerShellHost
 } = require('./os-adapter');
 const { convertDataFile, saveBase64ConvertedFile } = require('./converter');
+const { Updater } = require('./updater');
 
 // The window never changes size: it is a transparent canvas at the top of the screen
 // and the island morphs inside it with CSS. Clicks outside the island pass through
@@ -62,6 +63,7 @@ let recentNotifications = [];
 let notifPolling = false;
 let mouseInteractive = null;
 const pendingAgentIds = new Set(); // local + LAN requests still waiting for a decision
+let updater = null;
 let expandedForAgent = false; // island was opened by an agent request: close it again once answered
 const HOOK_TOKEN_FILE = path.join(os.homedir(), '.tiggo', 'hook-token');
 
@@ -478,6 +480,14 @@ function registerIpc() {
   });
 
   ipcMain.handle('store:get', () => store.getAll());
+  ipcMain.handle('update:status', () => (updater ? updater.status() : null));
+  // "Procurar agora": check, and install right away if there is a new version
+  ipcMain.handle('update:check', async () => {
+    if (!updater) return null;
+    const st = await updater.check();
+    if (st.available && st.canInstall) updater.install();
+    return updater.status();
+  });
   ipcMain.handle('store:update', (_e, partial) => store.updateFromRenderer(partial));
   ipcMain.handle('water:increment', (_e, delta) => store.incrementWater(delta));
 
@@ -678,6 +688,7 @@ app.whenReady().then(async () => {
   startNotificationWatcher();
   startClipboardWatcher();
   startHoverSensor();
+  startUpdater();
 
   // Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Mac)
   globalShortcut.register('CommandOrControl+Shift+Space', () => {
@@ -696,6 +707,32 @@ app.whenReady().then(async () => {
 
   screen.on('display-metrics-changed', () => setIslandMode(islandMode, 'display'));
 });
+
+// Same model as Nuvra Dock: a new release installs itself, then Tiggo opens again
+function startUpdater() {
+  updater = new Updater({
+    version: app.getVersion(),
+    dir: path.join(app.getPath('userData'), 'updates'),
+    exePath: process.execPath,
+    packaged: app.isPackaged,
+    isEnabled: () => store.getAll().autoUpdate !== false,
+    // never in the middle of something: island open or an agent waiting for an answer
+    isBusy: () => islandMode === 'expanded' || pendingAgentIds.size > 0,
+    onStatus: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:status', status);
+    },
+    beforeInstall: async (version) => {
+      wakeForAlert(5000, 'update');
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:installing', { version });
+      await new Promise((r) => setTimeout(r, 3500));
+    },
+    quit: () => {
+      app.isQuiting = true;
+      app.quit();
+    }
+  });
+  updater.start();
+}
 
 function startHoverSensor() {
   hoverTimer = setInterval(() => {
