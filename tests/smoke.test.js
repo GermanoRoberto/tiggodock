@@ -185,6 +185,20 @@ async function run() {
 
     winBridge.stop();
     macBridge.stop();
+    // Auto-updater helpers (Nuvra model: tag -> asset -> SHA256SUMS)
+    const { newer, assetName, parseSums } = require('../src/main/updater');
+    assert.strictEqual(newer('1.2.0', '1.1.9'), true);
+    assert.strictEqual(newer('v1.1.0', '1.1.0'), false);
+    assert.strictEqual(newer('1.10.0', '1.9.3'), true);
+    assert.strictEqual(newer('1.0.9', '1.1.0'), false);
+    assert.strictEqual(assetName('1.2.0', 'win32', 'x64'), 'Tiggo-Setup-1.2.0.exe');
+    assert.strictEqual(assetName('1.2.0', 'darwin', 'x64'), 'Tiggo-1.2.0-mac-x64.zip');
+    assert.strictEqual(assetName('1.2.0', 'linux', 'x64'), null);
+    const sums = parseSums(`${'a'.repeat(64)}  Tiggo-Setup-1.2.0.exe\r\n${'B'.repeat(64)} *Tiggo-1.2.0-mac-x64.zip\n`);
+    assert.strictEqual(sums['Tiggo-Setup-1.2.0.exe'], 'a'.repeat(64));
+    assert.strictEqual(sums['Tiggo-1.2.0-mac-x64.zip'], 'b'.repeat(64));
+    console.log('✓ Updater version/asset/checksum helpers passed');
+
     console.log('\nALL SMOKE TESTS PASSED!');
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });

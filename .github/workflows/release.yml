@@ -62,6 +62,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -la out
+          VER="${GITHUB_REF_NAME#v}"
+          (cd out && sha256sum *.exe *.zip *.dmg > "SHA256SUMS-$VER.txt" && cat "SHA256SUMS-$VER.txt")
           gh release create "$GITHUB_REF_NAME" out/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Tiggo $GITHUB_REF_NAME" \

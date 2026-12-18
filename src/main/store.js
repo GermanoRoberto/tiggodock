@@ -41,6 +41,7 @@ function defaultState() {
     homeFocus: true,
     homeWater: true,
     homeAgents: true,
+    autoUpdate: true,
     clipboardHistory: []
   };
 }
@@ -51,7 +52,7 @@ const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
   'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
-  'homeMedia', 'homeFocus', 'homeWater', 'homeAgents'
+  'homeMedia', 'homeFocus', 'homeWater', 'homeAgents', 'autoUpdate'
 ]);
 
 function pickRendererKeys(partial) {

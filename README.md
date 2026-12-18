@@ -90,6 +90,20 @@ npm run build:win
 npm run build:mac
 ```
 
+### 🔄 Atualização automática
+
+O Tiggo procura versão nova no GitHub ao abrir e uma vez por dia. Quando sai um Release mais novo, ele baixa o instalador, confere o SHA-256, instala sozinho e abre de novo (não interrompe se a ilha estiver aberta ou com pedido de agente). Dá para desligar em **Ajustes › Sistema**. A versão portátil só avisa.
+
+Para o updater agir, **todo Release `vX.Y.Z` precisa ter**:
+
+| Arquivo | Para |
+| :--- | :--- |
+| `Tiggo-Setup-X.Y.Z.exe` | Windows |
+| `Tiggo-X.Y.Z-mac-x64.zip` (e `-arm64.zip`) | Mac |
+| `SHA256SUMS-X.Y.Z.txt` | conferência dos arquivos |
+
+Gere o `SHA256SUMS` com todos os instaladores na pasta `dist` (os do Mac e do Windows juntos): `npm run sums`. Release sem o arquivo de um sistema ou sem o SHA256SUMS não é oferecido àquele sistema.
+
 ---
 
 ## 🔗 Conectando Windows ↔ Mac (LAN)
