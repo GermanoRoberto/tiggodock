@@ -180,6 +180,7 @@ function switchTab(requested) {
 // Home and music only hold a few cards: shrink the open island to fit them
 const FULL_HEIGHT = 430;
 const FIT_TABS = new Set(['home', 'media']);
+let fittedHeight = null;
 function fitIslandHeight() {
   let height = FULL_HEIGHT;
   const panel = document.getElementById(`panel-${activeTab}`);
@@ -197,6 +198,8 @@ function fitIslandHeight() {
       height = Math.min(FULL_HEIGHT, Math.ceil(44 + bottom + 14));
     }
   }
+  if (height === fittedHeight) return;
+  fittedHeight = height;
   island.style.setProperty('--expanded-h', `${height}px`);
   api.setIslandHeight(height);
 }
@@ -1012,6 +1015,7 @@ api.onEvent('agent:permission-resolved', ({ id }) => {
     tabBeforeAgent = null;
   }
   renderPermissions();
+  fitIslandHeight(); // home cards just lost the request text: measure again
 });
 
 api.onEvent('lan:peers-updated', (snapshot) => {
