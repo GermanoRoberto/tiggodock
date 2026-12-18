@@ -37,6 +37,10 @@ function defaultState() {
     tiggoCoat: 'white',
     notifSound: true,
     autoSyncClipboard: false,
+    homeMedia: true,
+    homeFocus: true,
+    homeWater: true,
+    homeAgents: true,
     clipboardHistory: []
   };
 }
@@ -46,7 +50,8 @@ function defaultState() {
 const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
-  'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard'
+  'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
+  'homeMedia', 'homeFocus', 'homeWater', 'homeAgents'
 ]);
 
 function pickRendererKeys(partial) {

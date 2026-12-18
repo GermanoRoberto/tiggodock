@@ -1,7 +1,6 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const https = require('https');
 const {
   app,
   BrowserWindow,
@@ -63,6 +62,7 @@ let recentNotifications = [];
 let notifPolling = false;
 let mouseInteractive = null;
 const pendingAgentIds = new Set(); // local + LAN requests still waiting for a decision
+let expandedForAgent = false; // island was opened by an agent request: close it again once answered
 const HOOK_TOKEN_FILE = path.join(os.homedir(), '.tiggo', 'hook-token');
 
 // The Claude hook script reads this token to prove it runs on this machine as this user.
@@ -122,6 +122,7 @@ function setIslandMode(mode, reason = 'manual') {
   const next = ['peek', 'compact', 'expanded'].includes(mode) ? mode : 'compact';
   islandMode = next;
   isExpanded = next === 'expanded';
+  if (!isExpanded) expandedForAgent = false;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
   if (reason === 'display') mainWindow.setBounds(getWindowBounds());
@@ -401,56 +402,21 @@ function startNotificationWatcher() {
   notifTimer = setInterval(pollWindowsNotifications, 3000);
 }
 
-function fetchLrclib({ track, artist }) {
-  return new Promise((resolve) => {
-    const params = new URLSearchParams();
-    if (track) params.set('track_name', track);
-    if (artist) params.set('artist_name', artist);
-    const url = `https://lrclib.net/api/get?${params.toString()}`;
-
-    const req = https.get(
-      url,
-      {
-        headers: { 'User-Agent': 'Tiggo/1.0 (open-source Dynamic Island app)' },
-        timeout: 6000
-      },
-      (res) => {
-        let body = '';
-        res.on('data', (c) => (body += c));
-        res.on('end', () => {
-          if (res.statusCode !== 200) {
-            resolve({ ok: false, error: 'Letra não encontrada no LRCLIB.' });
-            return;
-          }
-          try {
-            const data = JSON.parse(body);
-            resolve({
-              ok: true,
-              trackName: data.trackName,
-              artistName: data.artistName,
-              plainLyrics: data.plainLyrics || '',
-              syncedLyrics: data.syncedLyrics || ''
-            });
-          } catch {
-            resolve({ ok: false, error: 'Resposta inválida do LRCLIB.' });
-          }
-        });
-      }
-    );
-    req.on('error', (err) => resolve({ ok: false, error: err.message }));
-    req.on('timeout', () => {
-      req.destroy();
-      resolve({ ok: false, error: 'Tempo esgotado buscando letra.' });
-    });
-  });
-}
-
 function registerIpc() {
   ipcMain.handle('island:set-expanded', (_e, expanded) => {
     setWindowExpanded(expanded);
     return { ok: true, expanded: isExpanded };
   });
 
+  ipcMain.handle('island:set-height', (_e, height) => {
+    const h = Math.round(Number(height));
+    if (h >= 100 && h <= WINDOW_SIZE.height) ISLAND_SIZE.expanded.height = h;
+    return { ok: true };
+  });
+  ipcMain.handle('island:wake', () => {
+    wakeForAlert(8000, 'reminder');
+    return { ok: true };
+  });
   ipcMain.handle('island:set-wide', (_e, wide) => {
     pillWide = Boolean(wide);
     return { ok: true };
@@ -515,10 +481,9 @@ function registerIpc() {
   ipcMain.handle('store:update', (_e, partial) => store.updateFromRenderer(partial));
   ipcMain.handle('water:increment', (_e, delta) => store.incrementWater(delta));
 
-  // Media & Lyrics
+  // Media
   ipcMain.handle('media:now-playing', () => getNowPlaying());
   ipcMain.handle('media:control', (_e, action) => sendMediaKey(action));
-  ipcMain.handle('media:lyrics', (_e, query) => fetchLrclib(query));
 
   // Agents
   ipcMain.handle('agent:resolve', (_e, { id, decision }) => lanBridge.resolvePermission(id, decision));
@@ -640,6 +605,7 @@ function wireLanEvents() {
   lanBridge.on('agent-permission', (reqObj) => {
     pendingAgentIds.add(reqObj.id);
     if (store.getAll().autoExpandOnAgent) {
+      if (islandMode !== 'expanded') expandedForAgent = true;
       setWindowExpanded(true);
     } else {
       // Always leave the peek bar so the request is visible
@@ -651,6 +617,8 @@ function wireLanEvents() {
   lanBridge.on('agent-permission-resolved', (data) => {
     pendingAgentIds.delete(data.id);
     send('agent:permission-resolved', data);
+    // Answered: shrink back to the pill instead of staying on the agents screen
+    if (expandedForAgent && pendingAgentIds.size === 0) setWindowExpanded(false);
   });
   lanBridge.on('peers-updated', (snapshot) => send('lan:peers-updated', snapshot));
   lanBridge.on('file-received', (info) => {
@@ -734,7 +702,8 @@ function startHoverSensor() {
     if (!mainWindow || mainWindow.isDestroyed() || !store) return;
     // Transparent window: only the island itself takes clicks, the rest passes through
     const overIsland = cursorOverIsland();
-    if (islandMode !== 'expanded') setMouseInteractive(overIsland);
+    // Expanded too: a short panel must not leave a dead (click-blocking) area below it
+    setMouseInteractive(overIsland);
 
     const st = store.getAll();
     if (st.autoHide === false) return;

@@ -23,6 +23,7 @@ let pinned = false;
 let activeTab = 'notifs';
 let appState = {};
 let pendingPermissions = [];
+let tabBeforeAgent = null; // tab to go back to once agent requests are answered
 let notifications = [];
 let clipboardHistory = [];
 let unreadNotifs = 0;
@@ -53,7 +54,6 @@ function triggerRandomGreeting() {
 }
 let peerSnapshot = { self: {}, connected: [], discovered: [] };
 let currentMedia = null;
-let lastLyricsKey = '';
 
 // Focus & Water timers
 let focusSeconds = 25 * 60;
@@ -163,6 +163,7 @@ const TAB_ALIASES = { voice: 'tools', files: 'tools', focus: 'home', lan: 'setti
 function switchTab(requested) {
   const tabName = TAB_ALIASES[requested] || requested;
   activeTab = tabName;
+  island.dataset.tab = tabName;
   if (tabName === 'notifs') {
     unreadNotifs = 0;
     refreshPillSummary();
@@ -173,6 +174,71 @@ function switchTab(requested) {
   document.querySelectorAll('.panel').forEach((panel) => {
     panel.classList.toggle('active', panel.id === `panel-${tabName}`);
   });
+  fitIslandHeight();
+}
+
+// Home and music only hold a few cards: shrink the open island to fit them
+const FULL_HEIGHT = 430;
+const FIT_TABS = new Set(['home', 'media']);
+let fittedHeight = null;
+function fitIslandHeight() {
+  let height = FULL_HEIGHT;
+  const panel = document.getElementById(`panel-${activeTab}`);
+  if (panel && FIT_TABS.has(activeTab)) {
+    const items = [...panel.children].filter((el) => el.offsetParent !== null);
+    const body = document.getElementById('expanded-body');
+    if (items.length > 0 && body) {
+      // Layout offsets, not screen rects: the body may be mid-animation (scaled/shifted)
+      const bottomIn = (el) => {
+        let y = el.offsetHeight;
+        for (let n = el; n && n !== body; n = n.offsetParent) y += n.offsetTop;
+        return y;
+      };
+      const bottom = Math.max(...items.map(bottomIn));
+      height = Math.min(FULL_HEIGHT, Math.ceil(44 + bottom + 14));
+    }
+  }
+  if (height === fittedHeight) return;
+  fittedHeight = height;
+  island.style.setProperty('--expanded-h', `${height}px`);
+  api.setIslandHeight(height);
+}
+
+// Home cards the user can switch on/off in Settings
+function applyHomeCards() {
+  const cards = [...document.querySelectorAll('[data-home]')];
+  let visible = [];
+  cards.forEach((card) => {
+    const on = appState[card.dataset.home] !== false;
+    card.classList.toggle('hidden', !on);
+    card.classList.remove('span-2');
+    if (on) visible.push(card);
+  });
+  // An odd card out takes the whole row instead of leaving a hole
+  if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('span-2');
+  document.getElementById('home-empty').classList.toggle('hidden', visible.length > 0);
+  document.querySelector('#panel-home .grid').classList.toggle('hidden', visible.length === 0);
+  document.querySelectorAll('[data-home-toggle]').forEach((chk) => {
+    chk.checked = appState[chk.dataset.homeToggle] !== false;
+  });
+  fitIslandHeight();
+}
+document.querySelectorAll('[data-home-toggle]').forEach((chk) =>
+  chk.addEventListener('change', async () => {
+    appState = await api.updateState({ [chk.dataset.homeToggle]: chk.checked });
+    applyHomeCards();
+  })
+);
+
+// Play/pause buttons show what a click will do
+const PLAY_PATH = 'M8 5.5v13l11-6.5z';
+const PAUSE_PATH = 'M7 5.5h3.6v13H7zM13.4 5.5H17v13h-3.6z';
+let shownPlaying = null;
+function renderPlayButtons(playing) {
+  if (playing === shownPlaying) return;
+  shownPlaying = playing;
+  document.querySelectorAll('.play-icon').forEach((path) => path.setAttribute('d', playing ? PAUSE_PATH : PLAY_PATH));
+  document.querySelectorAll('.play-btn').forEach((btn) => (btn.title = playing ? 'Pausar' : 'Tocar'));
 }
 
 function formatTime(sec) {
@@ -196,6 +262,7 @@ function refreshPillSummary() {
 
 function refreshPillContent() {
   renderHome();
+  island.classList.remove('clock');
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
   pillBadge.classList.toggle('hidden', count === 0);
@@ -253,6 +320,7 @@ function refreshPillContent() {
   setMood('idle');
   eqBars.classList.add('hidden');
   // Idle: just the time, like a clock living in the notch
+  island.classList.add('clock');
   pillTitle.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   pillSub.textContent = '';
 }
@@ -304,7 +372,10 @@ window.addEventListener('mousemove', (e) => {
 // Opening the island jumps straight to what is waiting: agent request first, then new alerts
 function toggleFromPill() {
   if (!expanded) {
-    if (pendingPermissions.length > 0) switchTab('agents');
+    if (pendingPermissions.length > 0) {
+      if (activeTab !== 'agents') tabBeforeAgent = activeTab;
+      switchTab('agents');
+    }
     else if (unreadNotifs > 0) switchTab('notifs');
   }
   setExpanded(!expanded);
@@ -468,6 +539,8 @@ function renderPermissions() {
         b.addEventListener('click', async () => {
           await api.resolvePermission(b.dataset.id, b.dataset.act);
           setMood('happy', 1400);
+          // Answered everything: back to the small pill
+          if (pendingPermissions.every((p) => p.id === b.dataset.id)) setExpanded(false);
         });
       });
       list.appendChild(card);
@@ -485,7 +558,7 @@ document.getElementById('btn-copy-hook').addEventListener('click', async () => {
   setMood('happy', 1500);
 });
 
-// --- TAB 2: MEDIA & LYRICS ---
+// --- TAB 2: MEDIA ---
 async function pollMedia() {
   try {
     const info = await api.getNowPlaying();
@@ -495,45 +568,29 @@ async function pollMedia() {
     if (info && info.title) {
       trackEl.textContent = info.title;
       artistEl.textContent = info.artist || info.source || 'Mídia ativa';
-      const key = `${info.title}||${info.artist}`;
-      if (key !== lastLyricsKey && activeTab === 'media') {
-        lastLyricsKey = key;
-        loadLyrics(info.title, info.artist);
-      }
     } else {
       trackEl.textContent = 'Nada tocando agora';
       artistEl.textContent = 'Spotify, YouTube ou Apple Music';
     }
+    renderPlayButtons(Boolean(info && info.title && info.isPlaying));
     refreshPillSummary();
   } catch {}
 }
 
-async function loadLyrics(track, artist) {
-  const box = document.getElementById('lyrics-box');
-  if (!track) return;
-  box.textContent = 'Buscando letra no LRCLIB...';
-  const res = await api.fetchLyrics({ track, artist });
-  if (res.ok && (res.plainLyrics || res.syncedLyrics)) {
-    box.textContent = res.plainLyrics || res.syncedLyrics;
-  } else {
-    box.textContent = res.error || 'Letra não encontrada.';
-  }
+// Flip the icon right away; the next media poll confirms the real state
+function mediaControl(action) {
+  if (action === 'playpause') renderPlayButtons(!shownPlaying);
+  api.mediaControl(action);
 }
-
 document.querySelectorAll('[data-media]').forEach((b) =>
-  b.addEventListener('click', () => api.mediaControl(b.dataset.media))
+  b.addEventListener('click', () => mediaControl(b.dataset.media))
 );
 document.getElementById('btn-home-agents').addEventListener('click', () => switchTab('agents'));
 setInterval(() => refreshPillSummary(), 15000); // keeps the idle clock fresh
 
 document.getElementById('btn-media-prev').addEventListener('click', () => api.mediaControl('prev'));
-document.getElementById('btn-media-play').addEventListener('click', () => api.mediaControl('playpause'));
+document.getElementById('btn-media-play').addEventListener('click', () => mediaControl('playpause'));
 document.getElementById('btn-media-next').addEventListener('click', () => api.mediaControl('next'));
-document.getElementById('btn-fetch-lyrics').addEventListener('click', () => {
-  const t = document.getElementById('lyrics-search-track').value.trim() || currentMedia?.title || '';
-  const a = document.getElementById('lyrics-search-artist').value.trim() || currentMedia?.artist || '';
-  loadLyrics(t, a);
-});
 
 // --- TAB 3: FOCUS & WATER ---
 function renderFocusAndWater() {
@@ -608,11 +665,17 @@ function setupWaterReminder() {
   clearInterval(waterInterval);
   if (appState.waterEnabled === false) return;
   const mins = Math.max(5, Number(appState.waterIntervalMin || 45));
+  // Just a message in the pill; the island only opens if you click it
   waterInterval = setInterval(() => {
-    setExpanded(true);
-    switchTab('focus');
-    setMood('water', 4000);
-    showToast('Hora de beber água! 💧', 6000);
+    activeGreeting = { title: '💧 Hora de beber água', sub: `${appState.waterToday || 0} de ${appState.waterGoal || 8} copos` };
+    clearTimeout(greetingTimer);
+    greetingTimer = setTimeout(() => {
+      activeGreeting = null;
+      refreshPillSummary();
+    }, 8000);
+    api.wakeIsland();
+    refreshPillSummary();
+    setMood('water', 8000);
   }, mins * 60 * 1000);
 }
 
@@ -939,6 +1002,7 @@ document.getElementById('btn-lan-wave').addEventListener('click', async () => {
 // --- Subscribe to Main Process events ---
 api.onEvent('agent:permission', (req) => {
   pendingPermissions = [req, ...pendingPermissions.filter((p) => p.id !== req.id)];
+  if (activeTab !== 'agents') tabBeforeAgent = activeTab;
   switchTab('agents');
   // Window size comes from main (island:mode); don't fake "expanded" here
   renderPermissions();
@@ -946,7 +1010,12 @@ api.onEvent('agent:permission', (req) => {
 
 api.onEvent('agent:permission-resolved', ({ id }) => {
   pendingPermissions = pendingPermissions.filter((p) => p.id !== id);
+  if (pendingPermissions.length === 0 && tabBeforeAgent && activeTab === 'agents') {
+    switchTab(tabBeforeAgent);
+    tabBeforeAgent = null;
+  }
   renderPermissions();
+  fitIslandHeight(); // home cards just lost the request text: measure again
 });
 
 api.onEvent('lan:peers-updated', (snapshot) => {
@@ -1042,6 +1111,7 @@ async function init() {
   renderFileHistory();
   renderLanPeers();
   setupWaterReminder();
+  applyHomeCards();
   pollMedia();
   setInterval(pollMedia, 5000);
 }
