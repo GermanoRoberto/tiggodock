@@ -56,6 +56,9 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   simulateNotification: () => ipcRenderer.invoke('notif:simulate'),
   toggleMuteApp: (appName) => ipcRenderer.invoke('notif:toggle-mute', appName),
 
+  // Hardware privacy & system status
+  getHardwareStatus: () => ipcRenderer.invoke('system:hardware-status'),
+
   // Main -> Renderer events
   onEvent: (channel, handler) => {
     const allowed = [
@@ -66,6 +69,9 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
       'lan:remote-clipboard',
       'lan:remote-wave',
       'clipboard:updated',
+      'clipboard:preview',
+      'hardware:status',
+      'system:micro-alert',
       'notif:new',
       'notif:seed',
       'island:mode',

@@ -42,6 +42,8 @@ function defaultState() {
     homeWater: true,
     homeAgents: true,
     autoUpdate: true,
+    clipboardPreview: true,
+    hardwareIndicators: true,
     clipboardHistory: []
   };
 }
@@ -52,7 +54,8 @@ const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
   'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
-  'homeMedia', 'homeFocus', 'homeWater', 'homeAgents', 'autoUpdate'
+  'homeMedia', 'homeFocus', 'homeWater', 'homeAgents', 'autoUpdate',
+  'clipboardPreview', 'hardwareIndicators'
 ]);
 
 function pickRendererKeys(partial) {

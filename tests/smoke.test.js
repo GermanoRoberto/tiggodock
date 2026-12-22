@@ -24,6 +24,7 @@ function httpPost(port, urlPath, body, headers = {}) {
 const { LocalStore } = require('../src/main/store');
 const { csvToJson, jsonToCsv, convertDataFile } = require('../src/main/converter');
 const { LanBridge } = require('../src/main/lan-bridge');
+const { parseHardwareStatus } = require('../src/main/os-adapter');
 
 async function run() {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiggo-test-'));
@@ -61,11 +62,41 @@ async function run() {
     const macPin = storeB.getAll().pairPin;
 
     // Renderer may not change protected keys
-    storeB.updateFromRenderer({ pairPin: '0000', port: 1, deviceId: 'x', notifSound: false });
+    storeB.updateFromRenderer({
+      pairPin: '0000',
+      port: 1,
+      deviceId: 'x',
+      notifSound: false,
+      clipboardPreview: false,
+      hardwareIndicators: false
+    });
     assert.strictEqual(storeB.getAll().pairPin, macPin, 'pairPin must not be writable from renderer');
     assert.strictEqual(storeB.getAll().port, 13849);
     assert.strictEqual(storeB.getAll().notifSound, false);
+    assert.strictEqual(storeB.getAll().clipboardPreview, false);
+    assert.strictEqual(storeB.getAll().hardwareIndicators, false);
     console.log('✓ Store whitelist for renderer updates passed');
+
+    // Hardware privacy / system status parser
+    const hw = parseHardwareStatus(JSON.stringify({
+      camActive: true,
+      camApp: 'C:#Program Files#Google#Chrome#Application#chrome.exe',
+      micActive: true,
+      micApp: 'Microsoft.Teams_8wekyb3d8bbwe',
+      capsLock: true,
+      numLock: false,
+      hasBattery: true,
+      charging: false,
+      batteryPct: 18
+    }));
+    assert.strictEqual(hw.camActive, true);
+    assert.strictEqual(hw.camApp, 'chrome');
+    assert.strictEqual(hw.micActive, true);
+    assert.strictEqual(hw.micApp, 'Teams');
+    assert.strictEqual(hw.capsLock, true);
+    assert.strictEqual(hw.batteryPct, 18);
+    assert.strictEqual(parseHardwareStatus('invalid'), null);
+    console.log('✓ Hardware privacy & system status parser passed');
 
     const winBridge = new LanBridge(storeA);
     const macBridge = new LanBridge(storeB);

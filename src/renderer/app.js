@@ -15,6 +15,8 @@ const pillSub = document.getElementById('pill-sub');
 const pillBadge = document.getElementById('pill-badge');
 const eqBars = document.getElementById('eq-bars');
 const lanDot = document.getElementById('lan-dot');
+const camDot = document.getElementById('cam-dot');
+const micDot = document.getElementById('mic-dot');
 const eyesNormal = document.getElementById('tiggo-eyes-normal');
 const toastEl = document.getElementById('toast');
 
@@ -29,8 +31,12 @@ let clipboardHistory = [];
 let unreadNotifs = 0;
 let activeNotifBanner = null;
 let notifBannerTimer = null;
+let activeMicroBanner = null;
+let microBannerTimer = null;
 let activeGreeting = null;
 let greetingTimer = null;
+const TAB_ORDER = ['home', 'agents', 'notifs', 'media', 'tools', 'settings'];
+let lastWheelSwitch = 0;
 
 const TIGGO_GREETINGS = [
   { title: 'Miau! Tudo certo por aí?', sub: 'Tiggo de olho no topo 🐱' },
@@ -285,6 +291,14 @@ function refreshPillContent() {
     return;
   }
 
+  if (activeMicroBanner) {
+    setMood(activeMicroBanner.mood || 'focus');
+    pillTitle.textContent = activeMicroBanner.title;
+    pillSub.textContent = activeMicroBanner.sub || '';
+    eqBars.classList.add('hidden');
+    return;
+  }
+
   if (activeGreeting) {
     setMood('happy');
     pillTitle.textContent = activeGreeting.title;
@@ -396,6 +410,50 @@ document.querySelectorAll('.tab').forEach((btn) => {
   btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
+// Mouse wheel on header / pill switches modules (and scroll-down expands collapsed pill)
+function handleTabWheel(e) {
+  if (Math.abs(e.deltaY) < 4) return;
+  const now = Date.now();
+  if (now - lastWheelSwitch < 160) return;
+  lastWheelSwitch = now;
+  e.preventDefault();
+  if (!expanded) {
+    if (e.deltaY > 0) setExpanded(true);
+    return;
+  }
+  const idx = TAB_ORDER.indexOf(activeTab);
+  const step = e.deltaY > 0 ? 1 : -1;
+  const next = TAB_ORDER[(idx + step + TAB_ORDER.length) % TAB_ORDER.length];
+  switchTab(next);
+}
+const xHead = document.querySelector('.x-head');
+if (xHead) xHead.addEventListener('wheel', handleTabWheel, { passive: false });
+pillBar.addEventListener('wheel', handleTabWheel, { passive: false });
+
+function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400) {
+  activeMicroBanner = { title, sub, mood };
+  clearTimeout(microBannerTimer);
+  microBannerTimer = setTimeout(() => {
+    activeMicroBanner = null;
+    refreshPillSummary();
+  }, durationMs);
+  refreshPillSummary();
+}
+
+function renderHardwareDots(status) {
+  const enabled = appState.hardwareIndicators !== false;
+  const showCam = enabled && Boolean(status && status.camActive);
+  const showMic = enabled && Boolean(status && status.micActive);
+  if (camDot) {
+    camDot.classList.toggle('hidden', !showCam);
+    camDot.title = status && status.camApp ? `Câmera em uso · ${status.camApp}` : 'Câmera em uso';
+  }
+  if (micDot) {
+    micDot.classList.toggle('hidden', !showMic);
+    micDot.title = status && status.micApp ? `Microfone em uso · ${status.micApp}` : 'Microfone em uso';
+  }
+}
+
 document.getElementById('btn-collapse').addEventListener('click', () => setExpanded(false));
 document.getElementById('btn-quit').addEventListener('click', () => api.quitApp());
 document.getElementById('btn-pin').addEventListener('click', async () => {
@@ -466,6 +524,17 @@ document.getElementById('btn-notif-clear').addEventListener('click', async () =>
 });
 document.getElementById('chk-notif-mirror').addEventListener('change', async (e) => {
   appState = await api.updateState({ mirrorNotificationsLan: e.target.checked });
+});
+document.getElementById('chk-clip-preview').addEventListener('change', async (e) => {
+  appState = await api.updateState({ clipboardPreview: e.target.checked });
+});
+document.getElementById('chk-hw-indicators').addEventListener('change', async (e) => {
+  appState = await api.updateState({ hardwareIndicators: e.target.checked });
+  if (!e.target.checked) {
+    renderHardwareDots(null);
+  } else {
+    renderHardwareDots(await api.getHardwareStatus());
+  }
 });
 document.getElementById('chk-autohide').addEventListener('change', async (e) => {
   appState = await api.setAutoHide(e.target.checked);
@@ -1077,6 +1146,21 @@ api.onEvent('clipboard:updated', (history) => {
   renderClipboardHistory();
 });
 
+api.onEvent('clipboard:preview', ({ text }) => {
+  if (!text || appState.clipboardPreview === false) return;
+  showMicroBanner('📋 Copiado', text.slice(0, 56), 'happy', 2400);
+});
+
+api.onEvent('hardware:status', (status) => {
+  renderHardwareDots(status);
+});
+
+api.onEvent('system:micro-alert', ({ title, sub, kind }) => {
+  if (!title || appState.hardwareIndicators === false) return;
+  const mood = kind === 'battery' ? 'alert' : kind === 'power' ? 'music' : 'focus';
+  showMicroBanner(title, sub || '', mood, kind === 'battery' ? 4200 : 2300);
+});
+
 api.onEvent('notif:seed', (items) => {
   notifications = Array.isArray(items) ? items : [];
   renderNotifications();
@@ -1129,9 +1213,14 @@ async function init() {
   document.getElementById('chk-notif-mirror').checked = appState.mirrorNotificationsLan !== false;
   document.getElementById('chk-notif-sound').checked = appState.notifSound !== false;
   document.getElementById('chk-auto-clip').checked = Boolean(appState.autoSyncClipboard);
+  document.getElementById('chk-clip-preview').checked = appState.clipboardPreview !== false;
+  document.getElementById('chk-hw-indicators').checked = appState.hardwareIndicators !== false;
   notifications = await api.getNotifications();
   clipboardHistory = await api.getClipboardHistory();
   peerSnapshot = await api.getPeers();
+  if (appState.hardwareIndicators !== false) {
+    renderHardwareDots(await api.getHardwareStatus());
+  }
   renderNotifications();
   renderClipboardHistory();
   renderPermissions();
