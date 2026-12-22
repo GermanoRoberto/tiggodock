@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   hideIsland: () => ipcRenderer.invoke('island:hide'),
   getState: () => ipcRenderer.invoke('store:get'),
   updateState: (partial) => ipcRenderer.invoke('store:update', partial),
+  getUpdateStatus: () => ipcRenderer.invoke('update:status'),
+  checkForUpdate: () => ipcRenderer.invoke('update:check'),
   incrementWater: (delta) => ipcRenderer.invoke('water:increment', delta),
 
   // Media
@@ -74,7 +76,9 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
       'notif:seed',
       'island:mode',
       'shortcut:voice',
-      'shortcut:toggle'
+      'shortcut:toggle',
+      'update:status',
+      'update:installing'
     ];
     if (!allowed.includes(channel)) return () => {};
     const listener = (_event, data) => handler(data);

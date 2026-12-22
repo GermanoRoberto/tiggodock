@@ -1,6 +1,6 @@
 {
   "name": "tiggo",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "Tiggo: Dynamic Island gratuita e open-source para Windows e macOS, com sincronização LAN. Inspirada no Coucou.",
   "main": "src/main/index.js",
   "scripts": {
@@ -8,7 +8,8 @@
     "test": "node tests/smoke.test.js",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
-    "dist": "electron-builder --publish never"
+    "dist": "electron-builder --publish never",
+    "sums": "node scripts/release-sums.js"
   },
   "keywords": [
     "tiggo",

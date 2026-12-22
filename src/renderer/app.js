@@ -1068,6 +1068,34 @@ document.getElementById('btn-lan-wave').addEventListener('click', async () => {
   }
 });
 
+// --- Updates (same model as Nuvra Dock) ---
+function renderUpdate(st) {
+  if (!st) return;
+  const el = document.getElementById('update-text');
+  let text = `Versão ${st.current}`;
+  if (st.state === 'checking') text += ' · procurando...';
+  else if (st.state === 'downloading') text += ` · baixando ${st.latest}...`;
+  else if (st.state === 'installing') text += ` · instalando ${st.latest}...`;
+  else if (st.error) text += ` · ${st.error}`;
+  else if (st.available && !st.canInstall) text += ` · ${st.latest} disponível no GitHub`;
+  else if (st.available) text += ` · ${st.latest} disponível`;
+  else if (st.lastCheck) text += ' · em dia';
+  el.textContent = text;
+  el.title = st.url || '';
+}
+document.getElementById('chk-auto-update').addEventListener('change', async (e) => {
+  appState = await api.updateState({ autoUpdate: e.target.checked });
+});
+document.getElementById('btn-update-check').addEventListener('click', async () => {
+  renderUpdate(await api.checkForUpdate());
+});
+api.onEvent('update:status', renderUpdate);
+api.onEvent('update:installing', ({ version }) => {
+  activeGreeting = { title: '⬆️ Atualizando o Tiggo', sub: `versão ${version}, já volto` };
+  clearTimeout(greetingTimer);
+  refreshPillSummary();
+});
+
 // --- Subscribe to Main Process events ---
 api.onEvent('agent:permission', (req) => {
   pendingPermissions = [req, ...pendingPermissions.filter((p) => p.id !== req.id)];
@@ -1201,6 +1229,8 @@ async function init() {
   renderLanPeers();
   setupWaterReminder();
   applyHomeCards();
+  document.getElementById('chk-auto-update').checked = appState.autoUpdate !== false;
+  renderUpdate(await api.getUpdateStatus());
   pollMedia();
   setInterval(pollMedia, 5000);
 }

@@ -43,6 +43,7 @@ function defaultState() {
     homeAgents: true,
     clipboardPreview: true,
     hardwareIndicators: true,
+    autoUpdate: true,
     clipboardHistory: []
   };
 }
@@ -54,7 +55,7 @@ const RENDERER_KEYS = new Set([
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
   'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
   'homeMedia', 'homeFocus', 'homeWater', 'homeAgents',
-  'clipboardPreview', 'hardwareIndicators'
+  'clipboardPreview', 'hardwareIndicators', 'autoUpdate'
 ]);
 
 function pickRendererKeys(partial) {
