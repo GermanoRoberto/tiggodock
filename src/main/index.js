@@ -29,6 +29,7 @@ const {
   unpackedPath,
   stopPowerShellHost
 } = require('./os-adapter');
+const { readMacNotifications } = require('./mac-notifications');
 const { convertDataFile, saveBase64ConvertedFile } = require('./converter');
 const { Updater } = require('./updater');
 
@@ -369,8 +370,21 @@ function pushNotification(item, isLive = true) {
   }
 }
 
+let notifAccess = 'ok'; // macOS: 'permission' until Tiggo gets Full Disk Access
+
+function readSystemNotifications(sinceId, limit) {
+  if (process.platform === 'darwin') return readMacNotifications(sinceId, limit);
+  return readWindowsNotifications(sinceId, limit);
+}
+
+function setNotifAccess(state) {
+  if (state === notifAccess) return;
+  notifAccess = state;
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('notif:access', { state });
+}
+
 async function pollWindowsNotifications() {
-  if (process.platform !== 'win32' || notifPolling) return;
+  if (!['win32', 'darwin'].includes(process.platform) || notifPolling) return;
   const st = store.getAll();
   if (st.notificationsEnabled === false) return;
 
@@ -378,10 +392,11 @@ async function pollWindowsNotifications() {
   notifPolling = true;
   let res;
   try {
-    res = await readWindowsNotifications(notifSeeded ? lastNotifId : 0, 15);
+    res = await readSystemNotifications(notifSeeded ? lastNotifId : 0, 15);
   } finally {
     notifPolling = false;
   }
+  if (process.platform === 'darwin') setNotifAccess(res.error === 'permission' ? 'permission' : 'ok');
   if (!res.ok || !Array.isArray(res.items)) return;
 
   if (!notifSeeded) {
@@ -405,7 +420,7 @@ async function pollWindowsNotifications() {
 }
 
 function startNotificationWatcher() {
-  if (process.platform !== 'win32') return;
+  if (!['win32', 'darwin'].includes(process.platform)) return;
   pollWindowsNotifications();
   notifTimer = setInterval(pollWindowsNotifications, 3000);
 }
@@ -476,6 +491,14 @@ function registerIpc() {
     if (muted.has(appName)) muted.delete(appName);
     else muted.add(appName);
     return store.update({ mutedApps: Array.from(muted) });
+  });
+
+  ipcMain.handle('notif:access', () => ({ state: notifAccess, platform: process.platform }));
+  ipcMain.handle('notif:open-access-settings', () => {
+    if (process.platform === 'darwin') {
+      shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles');
+    }
+    return { ok: true };
   });
 
   ipcMain.handle('island:hide', () => {

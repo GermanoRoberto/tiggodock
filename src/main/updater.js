@@ -16,6 +16,8 @@ const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 
 const REPO = 'GermanoRoberto/tiggodock';
+// TIGGO_UPDATE_URL points the updater at a local copy of the release pages, only for testing
+const BASE = (process.env.TIGGO_UPDATE_URL || `https://github.com/${REPO}`).replace(/\/+$/, '');
 const FIRST_CHECK_MS = 20 * 1000;
 const LOOP_MS = 60 * 1000;
 const HOUR = 60 * 60 * 1000;
@@ -129,7 +131,7 @@ class Updater {
     this.state = 'checking';
     this.emit();
     try {
-      const res = await fetch(`https://github.com/${REPO}/releases/latest`, {
+      const res = await fetch(`${BASE}/releases/latest`, {
         method: 'HEAD',
         redirect: 'manual',
         headers: { 'User-Agent': `Tiggo/${this.version}` }
@@ -146,12 +148,12 @@ class Updater {
         return this.status();
       }
       const version = decodeURIComponent(tag).replace(/^v/i, '');
-      const url = `https://github.com/${REPO}/releases/tag/${tag}`;
+      const url = `${BASE}/releases/tag/${tag}`;
       this.latest = { version, url, asset: null, sha: null, tag };
       if (newer(version, this.version)) {
         const name = assetName(version);
         if (name) {
-          const sums = await this.fetchText(`https://github.com/${REPO}/releases/download/${tag}/SHA256SUMS-${version}.txt`);
+          const sums = await this.fetchText(`${BASE}/releases/download/${tag}/SHA256SUMS-${version}.txt`);
           const sha = sums ? parseSums(sums)[name] : null;
           // A release without this platform's file or its checksum is incomplete: wait for the full one
           if (sha) this.latest = { ...this.latest, asset: name, sha };
@@ -182,7 +184,7 @@ class Updater {
     if (fs.existsSync(dest) && (await sha256File(dest)) === sha) return dest;
     this.state = 'downloading';
     this.emit();
-    const res = await fetch(`https://github.com/${REPO}/releases/download/${tag}/${asset}`, {
+    const res = await fetch(`${BASE}/releases/download/${tag}/${asset}`, {
       headers: { 'User-Agent': `Tiggo/${this.version}` }
     });
     if (!res.ok || !res.body) throw new Error(`download de ${version} falhou (${res.status})`);
@@ -238,7 +240,9 @@ class Updater {
       `rm -rf ${q(bundle + '.old')}`,
       `mv ${q(bundle)} ${q(bundle + '.old')} || exit 1`,
       `if /usr/bin/ditto ${q(path.join(stage, fresh))} ${q(bundle)}; then rm -rf ${q(bundle + '.old')}; else rm -rf ${q(bundle)}; mv ${q(bundle + '.old')} ${q(bundle)}; fi`,
-      `/usr/bin/xattr -dr com.apple.quarantine ${q(bundle)} 2>/dev/null`,
+      // Tiggo isn't signed by Apple: clear quarantine and sign it locally, like install.sh does
+      `/usr/bin/xattr -cr ${q(bundle)} 2>/dev/null`,
+      `/usr/bin/codesign --force --deep --sign - ${q(bundle)} >/dev/null 2>&1`,
       `rm -rf ${q(stage)}`,
       `/usr/bin/open ${q(bundle)}`
     ].join('\n');

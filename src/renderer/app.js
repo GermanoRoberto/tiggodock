@@ -1161,6 +1161,20 @@ api.onEvent('system:micro-alert', ({ title, sub, kind }) => {
   showMicroBanner(title, sub || '', mood, kind === 'battery' ? 4200 : 2300);
 });
 
+function applyNotifAccess(info) {
+  const needs = info && info.state === 'permission';
+  const sub = document.getElementById('notif-empty-sub');
+  const btn = document.getElementById('btn-notif-access');
+  if (!sub || !btn) return;
+  btn.classList.toggle('hidden', !needs);
+  sub.textContent = needs
+    ? 'No Mac, o Tiggo precisa de Acesso Total ao Disco para ler os avisos. Abra os Ajustes, ative o Tiggo e reabra o app.'
+    : 'WhatsApp, e-mail, Discord, Telegram e outros avisos do sistema aparecem aqui e na ilha.';
+}
+document.getElementById('btn-notif-access').addEventListener('click', () => api.openNotifAccessSettings());
+api.getNotifAccess().then(applyNotifAccess).catch(() => {});
+api.onEvent('notif:access', applyNotifAccess);
+
 api.onEvent('notif:seed', (items) => {
   notifications = Array.isArray(items) ? items : [];
   renderNotifications();
