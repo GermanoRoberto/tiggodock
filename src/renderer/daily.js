@@ -421,7 +421,7 @@ let artKey = '';
 let mediaAt = 0;
 let seeking = false;
 
-/** The strongest colour of a cover, bright enough to read on black; null when it has none. */
+/** The strongest colour of a cover, bright enough to read on black; null only when it is really black and white. */
 function coverColor(img) {
   const size = 32;
   const canvas = document.createElement('canvas');
@@ -430,11 +430,14 @@ function coverColor(img) {
   ctx.drawImage(img, 0, 0, size, size);
   const { data } = ctx.getImageData(0, 0, size, size);
   const hues = Array.from({ length: 24 }, () => ({ weight: 0, r: 0, g: 0, b: 0 }));
+  let coloured = 0;
   for (let i = 0; i < data.length; i += 4) {
     const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
     const max = Math.max(r, g, b);
     const chroma = max - Math.min(r, g, b);
-    if (chroma < 36) continue; // greys, black and white say nothing about the cover
+    // Relative to its brightness, so dark and muted covers count too; greys (and their JPEG noise) do not
+    if (data[i + 3] < 128 || chroma < 8 || chroma < max * 0.08) continue;
+    coloured += 1;
     const h = max === r ? ((g - b) / chroma + 6) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
     const slot = hues[Math.floor(h * 4) % 24];
     slot.weight += chroma;
@@ -443,8 +446,12 @@ function coverColor(img) {
     slot.b += b * chroma;
   }
   const best = hues.reduce((a, b) => (b.weight > a.weight ? b : a));
-  if (best.weight < size * size * 3) return null;
+  if (coloured < size * size * 0.02) return null;
   let rgb = [best.r, best.g, best.b].map((v) => v / best.weight);
+  // Muted colours would look grey on such small bars: bring the saturation up to at least 55%
+  const [top, low] = [Math.max(...rgb), Math.min(...rgb)];
+  const spread = Math.max(1, (0.55 * top) / (top - low));
+  rgb = rgb.map((v) => top - (top - v) * spread);
   // Lift dark colours, first by brightness and then towards white, until they read on black
   const lift = 225 / Math.max(...rgb);
   if (lift > 1) rgb = rgb.map((v) => v * lift);
@@ -481,16 +488,15 @@ async function onMediaInfo(info) {
   artKey = key;
   setArt(null);
   if (!key) return;
-  // Players publish the cover a moment after the title
-  for (const wait of [300, 2500]) {
+  // Players publish the cover a moment after the title, and until then may still answer with the previous one
+  let shown = null;
+  for (const wait of [300, 1500, 4000]) {
     await new Promise((r) => setTimeout(r, wait));
     if (artKey !== key) return;
     const url = await api.getAlbumArt();
     if (artKey !== key) return;
-    if (url) {
-      setArt(url);
-      return;
-    }
+    if (url && url !== shown) setArt(url);
+    shown = url || shown;
   }
 }
 
