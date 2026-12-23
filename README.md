@@ -91,7 +91,7 @@ npm start
 
 ## 📦 Gerar instalador nativo (`.exe` / `.dmg`)
 
-Automático: crie uma tag (`git tag v1.0.1 && git push origin v1.0.1`) e o GitHub Actions gera os instaladores de Windows e Mac e publica no Release. Manual:
+No computador de cada sistema, com os comandos abaixo, ou pelo botão **Run workflow** do GitHub Actions, que deixa os arquivos em Artifacts. Criar uma tag não gera nem publica nada: teste os instaladores e depois crie o Release com eles.
 
 ```bash
 # Windows (.exe instalador + versão portátil em dist/)
