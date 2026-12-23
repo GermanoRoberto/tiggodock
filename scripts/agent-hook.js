@@ -38,14 +38,14 @@ function parseInput(agent, input) {
     const args = call.args || {};
     return {
       tool: call.name || 'run_command',
-      command: args.CommandLine || JSON.stringify(args).slice(0, 300),
+      command: args.CommandLine || JSON.stringify(args),
       cwd: input.cwd || (input.workspacePaths || [])[0] || process.cwd()
     };
   }
   const toolInput = input.tool_input || {};
   return {
     tool: input.tool_name || 'Bash',
-    command: toolInput.command || toolInput.cmd || JSON.stringify(toolInput).slice(0, 300),
+    command: toolInput.command || toolInput.cmd || JSON.stringify(toolInput),
     cwd: input.cwd || process.cwd()
   };
 }

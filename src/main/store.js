@@ -17,14 +17,14 @@ function defaultState() {
     deviceId: crypto.randomBytes(6).toString('hex'),
     deviceName: hostname,
     port: 3847,
-    pairPin: String(Math.floor(1000 + Math.random() * 9000)),
+    lanEnabled: false, // connection with another computer
     waterGoal: 8,
     waterIntervalMin: 45,
     waterEnabled: true,
     waterLog: { [getTodayKey()]: 0 },
     focusMinutes: 25,
     breakMinutes: 5,
-    savedPeers: [],
+    pairedPeers: [], // { id, key, name, address }
     conversions: [],
     autoExpandOnAgent: true,
     voiceLang: 'pt-BR',
@@ -68,7 +68,7 @@ function defaultState() {
 }
 
 // Keys the renderer may change through store:update. Anything else (deviceId,
-// pairPin, port, histories...) is only changed by the main process.
+// lanEnabled, port, histories...) is only changed by the main process.
 const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
@@ -91,12 +91,27 @@ function pickRendererKeys(partial) {
   return out;
 }
 
+// Written encrypted by the system's vault (DPAPI / Keychain), like the AI keys: secret calendar links,
+// the keys shared with other computers and what was copied.
+const SEALED_KEYS = ['agendas', 'pairedPeers', 'clipboardHistory'];
+
+// API keys and tokens people copy to paste somewhere: never kept, shown or synced by Tiggo
+const SECRET_TEXT = new RegExp([
+  'sk-[\\w-]{20,}', 'AIza[\\w-]{30,}', 'AQ\\.[\\w-]{30,}', '(?:gsk|hf|r8|npm)_\\w{20,}', 'xai-\\w{20,}',
+  'gh[pousr]_\\w{30,}', 'github_pat_\\w{20,}', 'glpat-[\\w-]{20,}', 'xox[abeprs]-[\\w-]{10,}', '(?:AKIA|ASIA)[0-9A-Z]{16}',
+  'eyJ[\\w-]{8,}\\.eyJ[\\w-]{8,}\\.', '-----BEGIN [A-Z ]*PRIVATE KEY'
+].map((p) => `(?<![\\w-])${p}`).join('|'));
+const looksLikeSecret = (value) => SECRET_TEXT.test(String(value || ''));
+
 const WATER_LOG_DAYS = 60;
 const SAVE_DELAY_MS = 400;
 
 class LocalStore {
-  constructor(baseDir) {
+  /** @param vault { seal(text) -> base64, open(base64) -> text }, or null where the system has none */
+  constructor(baseDir, vault = null) {
     this.filePath = path.join(baseDir, 'tiggo-state.json');
+    this.vault = vault;
+    this.lostSeal = null; // sealed data that couldn't be opened this time
     this.state = this.load();
   }
 
@@ -106,7 +121,13 @@ class LocalStore {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf8');
         const parsed = JSON.parse(raw);
-        const merged = { ...defaults, ...parsed };
+        const merged = { ...defaults, ...parsed, ...this.unseal(parsed.sealed) };
+        delete merged.sealed;
+        // Before 1.2.1 computers were joined with a PIN; they pair again with a code
+        delete merged.pairPin;
+        delete merged.savedPeers;
+        if (parsed.lanEnabled === undefined && Array.isArray(parsed.savedPeers)) merged.lanEnabled = parsed.savedPeers.length > 0;
+        merged.clipboardHistory = [].concat(merged.clipboardHistory || []).filter((c) => c && !looksLikeSecret(c.text));
         if (!merged.waterLog || typeof merged.waterLog !== 'object') {
           merged.waterLog = { [getTodayKey()]: 0 };
         }
@@ -115,6 +136,10 @@ class LocalStore {
         }
         const days = Object.keys(merged.waterLog).sort();
         days.slice(0, Math.max(0, days.length - WATER_LOG_DAYS)).forEach((d) => delete merged.waterLog[d]);
+        if (parsed.pairPin || (this.vault && SEALED_KEYS.some((k) => k in parsed))) {
+          this.state = merged;
+          this.flush(); // rewrite the older file right away
+        }
         return merged;
       }
     } catch {
@@ -123,6 +148,32 @@ class LocalStore {
     this.state = defaults;
     this.flush();
     return defaults;
+  }
+
+  unseal(sealed) {
+    if (!sealed) return {};
+    try {
+      return JSON.parse(this.vault.open(sealed));
+    } catch {
+      this.lostSeal = sealed;
+      return {};
+    }
+  }
+
+  /** The state as it goes to disk. */
+  toDisk() {
+    if (!this.vault) return this.state;
+    const open = { ...this.state };
+    const secret = {};
+    for (const key of SEALED_KEYS) {
+      secret[key] = open[key];
+      delete open[key];
+    }
+    // The vault refused to open once (e.g. Keychain denied): keep what is there until there is something new
+    const empty = SEALED_KEYS.every((k) => !(secret[k] || []).length);
+    if (this.lostSeal && empty) return { ...open, sealed: this.lostSeal };
+    this.lostSeal = null;
+    return { ...open, sealed: this.vault.seal(JSON.stringify(secret)) };
   }
 
   // Writes are batched (many clipboard/water updates -> one disk write).
@@ -146,7 +197,7 @@ class LocalStore {
       fs.mkdirSync(dir, { recursive: true });
     }
     const tmp = `${this.filePath}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.state, null, 2), 'utf8');
+    fs.writeFileSync(tmp, JSON.stringify(this.toDisk(), null, 2), { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
   }
 
@@ -155,8 +206,9 @@ class LocalStore {
     if (this.state.waterLog[today] === undefined) {
       this.state.waterLog[today] = 0;
     }
+    const { pairedPeers, ...open } = this.state; // the keys inside never leave this file
     return {
-      ...this.state,
+      ...open,
       todayKey: today,
       waterToday: this.state.waterLog[today] || 0
     };
@@ -189,18 +241,37 @@ class LocalStore {
     return this.getAll();
   }
 
-  savePeer(peer) {
-    const list = Array.isArray(this.state.savedPeers) ? this.state.savedPeers : [];
-    const filtered = list.filter((p) => p.address !== peer.address);
-    filtered.unshift({ ...peer, lastSeen: Date.now() });
-    this.state.savedPeers = filtered.slice(0, 10);
+  // --- Paired computers ---
+  getPairKey(id) {
+    const hit = this.state.pairedPeers.find((p) => p.id === id);
+    return hit ? Buffer.from(hit.key, 'base64') : null;
+  }
+
+  listPaired() {
+    return this.state.pairedPeers.map(({ id, name, address }) => ({ id, name, address }));
+  }
+
+  savePaired({ id, key, name, address = '' }) {
+    const others = this.state.pairedPeers.filter((p) => p.id !== id);
+    this.state.pairedPeers = [{ id, key: key.toString('base64'), name, address }, ...others].slice(0, 10);
     this.save();
-    return this.getAll();
+  }
+
+  renamePaired(id, name) {
+    const hit = this.state.pairedPeers.find((p) => p.id === id);
+    if (!hit || hit.name === name) return;
+    hit.name = name;
+    this.save();
+  }
+
+  forgetPaired(id) {
+    this.state.pairedPeers = this.state.pairedPeers.filter((p) => p.id !== id);
+    this.save();
   }
 
   addClipboardEntry(text, from = 'Local') {
     const clean = String(text || '').trim();
-    if (!clean) return this.getAll();
+    if (!clean || looksLikeSecret(clean)) return this.getAll();
     const list = Array.isArray(this.state.clipboardHistory) ? this.state.clipboardHistory : [];
     const filtered = list.filter((item) => item.text !== clean);
     filtered.unshift({
@@ -213,6 +284,14 @@ class LocalStore {
     return this.getAll();
   }
 
+  /** A key just saved in its own vault doesn't need a copy here. */
+  forgetClipboardText(value) {
+    const clean = String(value || '').trim();
+    if (!clean) return;
+    this.state.clipboardHistory = this.state.clipboardHistory.filter((c) => !c.text.includes(clean.slice(0, 2000)));
+    this.save();
+  }
+
   clearClipboardHistory() {
     this.state.clipboardHistory = [];
     this.save();
@@ -220,4 +299,4 @@ class LocalStore {
   }
 }
 
-module.exports = { LocalStore, getTodayKey, pickRendererKeys };
+module.exports = { LocalStore, getTodayKey, pickRendererKeys, looksLikeSecret };

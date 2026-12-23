@@ -314,7 +314,7 @@ function refreshPillContent() {
   if (count > 0 && pendingPermissions.length > 0) {
     setMood('alert');
     pillTitle.textContent = `${pendingPermissions[0].agent} pede permissão`;
-    pillSub.textContent = pendingPermissions[0].command;
+    pillSub.textContent = pendingPermissions[0].command.slice(0, 200);
     eqBars.classList.add('hidden');
     return;
   }
@@ -702,6 +702,37 @@ document.getElementById('btn-clip-clear').addEventListener('click', async () => 
 });
 
 // --- TAB 1: AGENTS ---
+// Characters that hide or reorder text are written out, so what is read is what runs
+const visibleText = (s) =>
+  String(s || '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, (c) =>
+    c === '\r' ? '' : `⟨U+${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}⟩`);
+
+/** A command that doesn't fit says so; a very long one is only approved after being scrolled to the end. */
+function guardLongCommand(card, req) {
+  const cmd = card.querySelector('.perm-cmd');
+  const more = card.querySelector('.perm-more');
+  const allow = card.querySelector('.allow');
+  if (cmd.clientHeight === 0) return; // not on screen yet: called again when the tab opens
+  const atEnd = () => cmd.scrollTop + cmd.clientHeight >= cmd.scrollHeight - 4;
+  if (atEnd()) {
+    more.classList.add('hidden');
+    allow.disabled = false;
+    return;
+  }
+  const long = req.command.length > 2000;
+  more.textContent = long
+    ? `Comando longo (${req.command.length.toLocaleString('pt-BR')} caracteres). Role até o fim para poder permitir.`
+    : 'O comando continua. Role para ver tudo.';
+  more.classList.remove('hidden');
+  if (long && !req.readToEnd) allow.disabled = true;
+  cmd.onscroll = () => {
+    if (!atEnd()) return;
+    req.readToEnd = true;
+    allow.disabled = false;
+    more.classList.add('hidden');
+  };
+}
+
 function renderPermissions() {
   const list = document.getElementById('permission-list');
   const empty = document.getElementById('agents-empty');
@@ -719,13 +750,15 @@ function renderPermissions() {
           <span>${esc(req.agent)} • ${esc(req.project)}</span>
           <span>${req.remote ? 'Via LAN (' + esc(req.originDevice) + ')' : 'Local'}</span>
         </div>
-        <div class="perm-cmd"></div>
+        <div class="perm-cmd" tabindex="0"></div>
+        <div class="perm-more hidden"></div>
         <div class="btn-row">
           <button class="btn allow" data-id="${esc(req.id)}" data-act="allow">Permitir</button>
           <button class="btn deny" data-id="${esc(req.id)}" data-act="deny">Negar</button>
         </div>
       `;
-      card.querySelector('.perm-cmd').textContent = req.command;
+      card.querySelector('.perm-cmd').textContent = visibleText(req.command);
+      if (req.command.length > 2000 && !req.readToEnd) card.querySelector('.allow').disabled = true;
       card.querySelectorAll('button').forEach((b) => {
         b.addEventListener('click', async () => {
           await api.resolvePermission(b.dataset.id, b.dataset.act);
@@ -735,6 +768,7 @@ function renderPermissions() {
         });
       });
       list.appendChild(card);
+      new ResizeObserver(() => guardLongCommand(card, req)).observe(card.querySelector('.perm-cmd'));
     });
   }
   refreshPillSummary();
@@ -1101,7 +1135,7 @@ function handleDroppedFile(file) {
       b.textContent = `📡 Enviar para ${p.deviceName}`;
       b.addEventListener('click', async () => {
         try {
-          await api.sendFileToPeer(p.address, filePath);
+          await api.sendFileToPeer(p.id, filePath);
           showToast(`Enviado para ${p.deviceName}!`);
           setMood('happy', 1600);
         } catch (err) {
@@ -1175,59 +1209,89 @@ function renderLanPeers() {
   const self = peerSnapshot.self || {};
   document.getElementById('lan-self-name').textContent = `${self.deviceName || 'Dispositivo'} (${self.platform || ''})`;
   const ips = (self.ips || []).join(', ') || 'Sem rede local';
-  document.getElementById('lan-self-ip').textContent = `IP: ${ips} • Porta ${self.port || 3847} • PIN ${peerSnapshot.pairPin || '----'}`;
+  document.getElementById('lan-self-ip').textContent = `IP: ${ips}`;
+
+  const on = Boolean(peerSnapshot.enabled);
+  document.getElementById('chk-lan').checked = on;
+  document.getElementById('lan-area').classList.toggle('hidden', !on);
+  document.getElementById('lan-note').textContent = on
+    ? peerSnapshot.error || 'Ligado. O que passa entre os computadores vai criptografado.'
+    : 'Desligado. Ligue nos dois para dividir avisos, pedidos dos agentes e arquivos.';
+  const { pairing } = peerSnapshot;
+  const codeEl = document.getElementById('pair-code');
+  codeEl.classList.toggle('hidden', !pairing);
+  codeEl.textContent = pairing ? pairing.code : '';
+  document.getElementById('pair-note').textContent = pairing
+    ? 'Digite no outro computador. Vale uma vez, por 10 minutos.'
+    : 'Para conectar, mostre um código aqui e digite no outro computador.';
+  document.getElementById('btn-pair-code').textContent = pairing ? 'Gerar outro' : 'Mostrar código';
 
   const connectedCount = peerSnapshot.connected?.length || 0;
   lanDot.classList.toggle('online', connectedCount > 0);
 
   const list = document.getElementById('lan-peers-list');
-  list.innerHTML = '';
-
-  (peerSnapshot.connected || []).forEach((p) => {
+  list.replaceChildren();
+  const addCard = (title, meta, buttons) => {
     const card = document.createElement('div');
     card.className = 'peer-card';
-    card.innerHTML = `
-      <div>
-        <div class="peer-title">${esc(p.deviceName)}</div>
-        <div class="peer-meta">${esc(p.platform)} • ${esc(p.address)}</div>
-      </div>
-      <button class="btn ghost sm">Desconectar</button>
-    `;
-    card.querySelector('button').addEventListener('click', () => api.disconnectPeer(p.address));
-    list.appendChild(card);
-  });
-
-  (peerSnapshot.discovered || []).forEach((d) => {
-    const card = document.createElement('div');
-    card.className = 'peer-card';
-    card.innerHTML = `
-      <div>
-        <div class="peer-title">${esc(d.deviceName)}</div>
-        <div class="peer-meta">${esc(d.platform)} • ${esc(d.address)} (na mesma rede)</div>
-      </div>
-      <button class="btn primary sm">Conectar</button>
-    `;
-    card.querySelector('button').addEventListener('click', async () => {
-      const pin = document.getElementById('inp-peer-pin').value.trim();
-      const res = await api.connectPeer(d.address, pin);
-      showToast(res.ok ? `Conectado a ${d.deviceName}!` : `Erro: ${res.error} Digite o PIN do outro computador no campo PIN.`);
+    card.innerHTML = '<div><div class="peer-title"></div><div class="peer-meta"></div></div><div class="btn-row"></div>';
+    card.querySelector('.peer-title').textContent = title;
+    card.querySelector('.peer-meta').textContent = meta;
+    buttons.forEach(([label, kind, run]) => {
+      const b = document.createElement('button');
+      b.className = `btn ${kind} sm`;
+      b.textContent = label;
+      b.addEventListener('click', run);
+      card.querySelector('.btn-row').appendChild(b);
     });
     list.appendChild(card);
-  });
+  };
+  const forget = (id) => ['Esquecer', 'ghost', () => api.forgetPeer(id)];
 
-  if (connectedCount === 0 && (peerSnapshot.discovered || []).length === 0) {
-    list.innerHTML = '<div class="muted">Rode o Tiggo no seu Mac na mesma rede Wi-Fi/cabo para descoberta automática, ou digite o IP acima.</div>';
+  (peerSnapshot.connected || []).forEach((p) =>
+    addCard(p.deviceName, `${p.platform} • ${p.address} • conectado`, [['Desconectar', 'ghost', () => api.disconnectPeer(p.id)], forget(p.id)]));
+  const near = peerSnapshot.discovered || [];
+  near.forEach((d) =>
+    addCard(d.deviceName, `${d.platform} • ${d.address}${d.paired ? ' • já pareado' : ''}`, [
+      ['Conectar', 'primary', () => connectPeer(d.address, d.paired)],
+      ...(d.paired ? [forget(d.deviceId)] : [])
+    ]));
+  (peerSnapshot.paired || []).filter((p) => !near.some((d) => d.deviceId === p.id)).forEach((p) =>
+    addCard(p.name, 'já pareado, fora da rede agora', [
+      ...(p.address ? [['Conectar', 'primary', () => connectPeer(p.address, true)]] : []),
+      forget(p.id)
+    ]));
+
+  if (!list.children.length) {
+    list.innerHTML = '<div class="muted">Ligue esta opção no outro computador, na mesma rede, para ele aparecer aqui. Ou digite o IP acima.</div>';
   }
   refreshPillSummary();
 }
 
-document.getElementById('btn-peer-connect').addEventListener('click', async () => {
+async function connectPeer(address, paired = false) {
+  const input = document.getElementById('inp-peer-code');
+  const code = input.value.trim();
+  if (!code && !paired) {
+    input.focus();
+    showToast('Clique em "Mostrar código" no outro computador e digite aqui.', 5000);
+    return;
+  }
+  const res = await api.connectPeer(address, code);
+  if (res.ok) {
+    input.value = '';
+    setMood('happy', 1500);
+  }
+  showToast(res.ok ? `Conectado a ${res.name}!` : res.error, res.ok ? 3200 : 7000);
+}
+
+document.getElementById('chk-lan').addEventListener('change', async (e) => {
+  peerSnapshot = await api.setLanEnabled(e.target.checked);
+  renderLanPeers();
+});
+document.getElementById('btn-pair-code').addEventListener('click', () => api.createPairCode());
+document.getElementById('btn-peer-connect').addEventListener('click', () => {
   const addr = document.getElementById('inp-peer-addr').value.trim();
-  if (!addr) return;
-  const pin = document.getElementById('inp-peer-pin').value.trim();
-  const res = await api.connectPeer(addr, pin);
-  showToast(res.ok ? `Conectado a ${res.address}!` : `Falha: ${res.error}`);
-  if (res.ok) setMood('happy', 1500);
+  if (addr) connectPeer(addr);
 });
 
 document.getElementById('btn-lan-clip').addEventListener('click', async () => {

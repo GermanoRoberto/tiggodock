@@ -8,19 +8,49 @@ const SYSTEM =
   'até uns 5 períodos, salvo se pedirem mais. Use texto simples, sem Markdown.';
 const TIMEOUT_MS = 90000;
 
+const RETRY_MS = 1500;
+
+class AiError extends Error {
+  constructor(message, status = 0) {
+    super(message);
+    this.status = status;
+  }
+}
+
+// "O Google está", "limite do Google"
+const COMPANY = {
+  'api.anthropic.com': { the: 'O Claude', of: 'do Claude' },
+  'api.openai.com': { the: 'A OpenAI', of: 'da OpenAI' },
+  'generativelanguage.googleapis.com': { the: 'O Google', of: 'do Google' }
+};
+
+/** Says what went wrong in words the person can act on. */
+function explain(host, status, body) {
+  const { the, of } = COMPANY[host];
+  const error = body.error || {};
+  const detail = String(error.message || '');
+  const all = JSON.stringify(error);
+  if (status === 401 || status === 403 || /API_KEY_INVALID|api key not valid/i.test(all)) return 'A chave não foi aceita. Confira nos Ajustes.';
+  if (status === 402 || /insufficient_quota|billing_hard_limit|credit balance is too low/i.test(all)) return `O crédito da sua chave ${of} acabou. Coloque crédito ou use outro serviço.`;
+  if (status === 429) {
+    // Google names the quota: only say "grátis" when it is the free one
+    const free = /free[_-]?tier/i.test(all) ? ' grátis' : '';
+    return `Você chegou ao limite${free} ${of}. Tente mais tarde ou use outro serviço.`;
+  }
+  if (status >= 500) return `${the} está sobrecarregado agora. Tente de novo em instantes.`.replace(/^(A .+) sobrecarregado/, '$1 sobrecarregada');
+  return `${the} respondeu com erro ${status}${detail ? `: ${detail.slice(0, 160)}` : ''}`;
+}
+
 async function request(url, options) {
   let res;
   try {
     res = await fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (err) {
-    throw new Error(err.name === 'TimeoutError' ? 'A IA demorou demais. Tente de novo.' : 'Sem conexão com a IA.');
+    throw new AiError(err.name === 'TimeoutError' ? 'A IA demorou demais. Tente de novo.' : 'Sem internet.');
   }
   const body = await res.json().catch(() => ({}));
   if (res.ok) return body;
-  const detail = String(body.error?.message || '').slice(0, 160);
-  if (res.status === 401 || res.status === 403 || /api key/i.test(detail)) throw new Error('A chave não foi aceita. Confira em Ajustes.');
-  if (res.status === 429) throw new Error('Limite ou crédito da sua chave acabou por agora.');
-  throw new Error(`A IA respondeu com erro ${res.status}${detail ? `: ${detail}` : ''}`);
+  throw new AiError(explain(new URL(url).host, res.status, body), res.status);
 }
 
 const claudeHeaders = (key) => ({ 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21' });
@@ -76,7 +106,27 @@ const PROVIDERS = {
         .map((m) => m.name.replace(/^models\//, ''));
     },
     pick: (ids) => ids.find((id) => id === 'gemini-flash-latest') || ids.filter((id) => /^gemini-[\d.]+-flash$/.test(id)).sort().pop() || ids[0],
+    /** When Google is overloaded: once more, then another Flash model. */
     async ask(key, model, turns) {
+      const overloaded = (err) => err.status >= 500;
+      try {
+        return await this.askModel(key, model, turns);
+      } catch (err) {
+        if (!overloaded(err)) throw err;
+        await new Promise((r) => setTimeout(r, RETRY_MS));
+        try {
+          return await this.askModel(key, model, turns);
+        } catch (again) {
+          if (!overloaded(again)) throw again;
+          const ids = await this.models(key).catch(() => []);
+          const other = ids.filter((id) => id !== model && /^gemini-[\d.]+-flash(-lite)?$/.test(id))
+            .sort((a, b) => parseFloat(b.slice(7)) - parseFloat(a.slice(7)) || a.length - b.length)[0];
+          if (!other) throw again;
+          return this.askModel(key, other, turns).catch(() => { throw again; });
+        }
+      }
+    },
+    async askModel(key, model, turns) {
       const r = await request(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
@@ -95,6 +145,7 @@ class Ai {
     this.file = path.join(dir, 'ai-keys.json');
     this.safe = safeStorage;
     this.store = store;
+    this.chat = 0; // goes up when the box closes: a late answer doesn't come back into the memory
     this.turns = []; // short memory, so "e em inglês?" works; cleared when the box closes
     try { this.keys = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.keys = {}; }
   }
@@ -159,6 +210,7 @@ class Ai {
   }
 
   reset() {
+    this.chat += 1;
     this.turns = [];
   }
 
@@ -166,11 +218,12 @@ class Ai {
     const id = this.provider();
     const key = this.readKey(id);
     if (!key) return { ok: false, error: 'Coloque a sua chave de IA em Ajustes.' };
+    const chat = this.chat;
     const turns = [...this.turns.slice(-6), { role: 'user', content: String(question).slice(0, 8000) }];
     try {
       const text = (await PROVIDERS[id].ask(key, this.model(id), turns)).trim();
       if (!text) return { ok: false, error: 'A IA não devolveu texto. Tente de novo.' };
-      this.turns = [...turns, { role: 'assistant', content: text }];
+      if (chat === this.chat) this.turns = [...turns, { role: 'assistant', content: text }];
       return { ok: true, text, label: PROVIDERS[id].label };
     } catch (err) {
       return { ok: false, error: err.message };

@@ -147,7 +147,11 @@ function focusCommandBox() {
   setTimeout(() => cmdInput.focus(), 60);
 }
 
-function showAnswer(label, text) {
+let answerSeq = 0; // closing the box while the AI thinks drops the answer that comes later
+function showAnswer(label, text, state = '') {
+  answerSeq += 1;
+  $id('cmd-answer').classList.toggle('thinking', state === 'thinking');
+  $id('cmd-answer').classList.toggle('failed', state === 'failed');
   $id('cmd-answer-label').textContent = label;
   $id('cmd-answer-text').textContent = text;
   $id('cmd-answer').classList.remove('hidden');
@@ -155,6 +159,7 @@ function showAnswer(label, text) {
   fitIslandHeight();
 }
 function closeAnswer() {
+  answerSeq += 1;
   $id('cmd-answer').classList.add('hidden');
   $id('home-main').classList.remove('hidden');
   api.resetAi();
@@ -178,12 +183,15 @@ const HELP = [
   '350*3, 1.200 + 15%, (80-12)/4'
 ].join('\n');
 
+api.onEvent('ai:thinking', ({ label }) => showAnswer(label, 'Pensando...', 'thinking'));
+
 async function submitCommand() {
   const text = cmdInput.value.trim();
   if (!text || cmdBusy) return;
   cmdBusy = true;
   $id('cmd-box').classList.add('busy');
   let r;
+  const before = answerSeq;
   try {
     r = await api.runCommand(text);
   } catch {
@@ -192,6 +200,13 @@ async function submitCommand() {
   cmdBusy = false;
   $id('cmd-box').classList.remove('busy');
   $id('cmd-preview').textContent = '';
+  if (r.type === 'answer' || r.type === 'ai-error') {
+    // One step ahead = "Pensando..." is still on screen
+    if (answerSeq > before + 1) return;
+    if (r.type === 'answer') cmdInput.value = '';
+    showAnswer(r.label, r.text || r.message, r.type === 'ai-error' ? 'failed' : '');
+    return;
+  }
   if (r.type === 'error') { // keep the text, so it can be fixed
     showToast(r.message, 5000);
     return;
@@ -203,7 +218,6 @@ async function submitCommand() {
       showAnswer(text.replace(/\s*=\s*$/, ''), r.text);
       showToast('Resultado copiado');
       break;
-    case 'answer': showAnswer(r.label, r.text); break;
     case 'help': showAnswer('O que dá para pedir', HELP); break;
     case 'focus':
       if (r.stop) resetFocus();
@@ -671,6 +685,7 @@ async function renderAi(status, models = null) {
   $id('btn-ai-save').textContent = 'Salvar';
   $id('ai-model-row').classList.toggle('hidden', !status.ready);
   $id('ai-status').textContent = AI_NOTE;
+  $id('ai-status').classList.remove('error');
   if (!status.ready) return;
   const ids = models || (await api.getAiModels());
   if (status.model && !ids.includes(status.model)) ids.unshift(status.model);
@@ -693,7 +708,8 @@ $id('ai-form').addEventListener('submit', async (e) => {
   const r = await api.setAiKey(input.value);
   if (!r.ok) {
     $id('btn-ai-save').textContent = 'Salvar';
-    showToast(r.error, 5000);
+    $id('ai-status').textContent = r.error; // stays until the next try
+    $id('ai-status').classList.add('error');
     return;
   }
   const removed = !input.value.trim();

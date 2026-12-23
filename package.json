@@ -39,7 +39,7 @@
     "files": [
       "src/**/*",
       "scripts/**/*",
-      "!scripts/{release-*,before-pack}.js",
+      "!scripts/{release-*,{before,after}-pack}.js",
       "assets/**/*",
       "package.json",
       "LICENSE"
@@ -97,12 +97,15 @@
       "artifactName": "Tiggo-Portable-${version}.${ext}"
     },
     "publish": null,
-    "beforePack": "scripts/before-pack.js"
+    "beforePack": "scripts/before-pack.js",
+    "afterPack": "scripts/after-pack.js"
   },
   "repository": {
     "type": "git",
     "url": "https://github.com/GermanoRoberto/tiggodock.git"
   },
   "author": "Germano Roberto",
-  "updateKeys": []
+  "updateKeys": [
+    "MCowBQYDK2VwAyEAPfsLA8DbBVqM1C5O1aalT6icZshR/m0ZZ710IWhlIRk="
+  ]
 }

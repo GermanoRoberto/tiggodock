@@ -336,6 +336,11 @@
       <!-- SETTINGS: sync + look + system -->
       <section class="panel" id="panel-settings">
         <div class="group-label">Outro computador</div>
+        <div class="card list-card">
+          <label class="row"><span>Conectar com outro computador</span><input type="checkbox" class="switch" id="chk-lan" /></label>
+          <div class="row"><span class="muted" id="lan-note"></span></div>
+        </div>
+        <div id="lan-area" class="stack hidden">
         <div class="card lan-self-card">
           <div class="lan-self">
             <div id="lan-self-name" class="lan-name">Carregando...</div>
@@ -346,12 +351,20 @@
             <button id="btn-lan-wave" class="btn ghost sm" title="Mandar um oi pro outro Tiggo">Dar oi</button>
           </div>
         </div>
+        <div class="card lan-self-card">
+          <div class="lan-self">
+            <div id="pair-code" class="pair-code hidden"></div>
+            <div id="pair-note" class="muted">Para conectar, mostre um código aqui e digite no outro computador.</div>
+          </div>
+          <button id="btn-pair-code" class="btn ghost sm">Mostrar código</button>
+        </div>
         <div class="connect-row">
           <input id="inp-peer-addr" class="input" placeholder="IP do outro PC (ex.: 192.168.1.50)" />
-          <input id="inp-peer-pin" class="input pin-input" inputmode="numeric" maxlength="8" placeholder="PIN" title="PIN que aparece no outro computador" />
+          <input id="inp-peer-code" class="input code-input" maxlength="13" autocomplete="off" spellcheck="false" placeholder="Código" title="Código que aparece no outro computador" aria-label="Código do outro computador" />
           <button id="btn-peer-connect" class="btn primary sm">Conectar</button>
         </div>
         <div id="lan-peers-list" class="stack"></div>
+        </div>
 
         <div class="group-label">Tiggo</div>
         <div class="card list-card">

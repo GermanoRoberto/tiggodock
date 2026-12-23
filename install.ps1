@@ -18,6 +18,15 @@ $dest = Join-Path $env:TEMP $asset.name
 Write-Host "Baixando $($asset.name)..."
 $dl = $headers.Clone(); $dl['Accept'] = 'application/octet-stream'
 Invoke-WebRequest -Headers $dl -Uri $asset.url -OutFile $dest -UseBasicParsing
+$sumsName = "SHA256SUMS-$($release.tag_name -replace '^v','').txt"
+$sums = $release.assets | Where-Object { $_.name -eq $sumsName } | Select-Object -First 1
+if (-not $sums) { Remove-Item $dest -Force; throw 'Esta versão não tem o arquivo de conferência. Nada foi instalado.' }
+$sumsFile = "$dest.sums"
+Invoke-WebRequest -Headers $dl -Uri $sums.url -OutFile $sumsFile -UseBasicParsing
+$hash = (Get-FileHash $dest -Algorithm SHA256).Hash
+$match = Select-String -Path $sumsFile -Pattern "^$hash\s+\*?$([regex]::Escape($asset.name))$"
+Remove-Item $sumsFile -Force
+if (-not $match) { Remove-Item $dest -Force; throw 'O arquivo baixado não confere. Nada foi instalado.' }
 Unblock-File -Path $dest -ErrorAction SilentlyContinue
 
 Write-Host 'Instalando...'

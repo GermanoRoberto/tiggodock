@@ -103,7 +103,7 @@ npm run build:mac
 
 ### 🔄 Atualização automática
 
-O Tiggo procura versão nova no GitHub ao abrir e uma vez por dia. Quando sai um Release mais novo, ele baixa o instalador, confere o SHA-256, instala sozinho e abre de novo (não interrompe se a ilha estiver aberta ou com pedido de agente). Dá para desligar em **Ajustes › Sistema**. A versão portátil só avisa.
+O Tiggo procura versão nova no GitHub ao abrir e uma vez por dia. Quando sai um Release mais novo, ele baixa o instalador, confere a assinatura e o SHA-256, instala sozinho e abre de novo (não interrompe se a ilha estiver aberta ou com pedido de agente). Dá para desligar em **Ajustes › Sistema**. A versão portátil só avisa.
 
 Para o updater agir, **todo Release `vX.Y.Z` precisa ter**:
 
@@ -112,17 +112,18 @@ Para o updater agir, **todo Release `vX.Y.Z` precisa ter**:
 | `Tiggo-Setup-X.Y.Z.exe` | Windows |
 | `Tiggo-X.Y.Z-mac-x64.zip` (e `-arm64.zip`) | Mac |
 | `SHA256SUMS-X.Y.Z.txt` | conferência dos arquivos |
+| `SHA256SUMS-X.Y.Z.txt.sig` | assinatura da conferência |
 
-Gere o `SHA256SUMS` com todos os instaladores na pasta `dist` (os do Mac e do Windows juntos): `npm run sums`. Release sem o arquivo de um sistema ou sem o SHA256SUMS não é oferecido àquele sistema.
+Gere a conferência e a assinatura com todos os instaladores na pasta `dist`: `npm run sums`. Só funciona no computador que guarda a chave de assinatura (criada uma vez com `npm run key`; a parte pública fica em `updateKeys`, no `package.json`). A chave nunca entra no repositório. Release sem o arquivo de um sistema, sem o SHA256SUMS ou sem a assinatura não é oferecido.
 
 ---
 
 ## 🔗 Conectando Windows ↔ Mac (LAN)
 
-1. Abra o **Tiggo** no Windows e no Mac na mesma rede Wi-Fi/cabo.
-2. Abra a aba **Sync**: o outro computador aparece automaticamente por descoberta UDP na rede local (ou conecte manualmente usando `IP:3847`).
-3. Digite no campo **PIN** o código que aparece na aba Sync do outro computador e clique em **Conectar**. Sem o PIN certo a conexão é recusada (5 erros bloqueiam o IP por 1 minuto).
-4. Pronto: pedidos de agentes de IA, notificações, clipboard e arquivos arrastados passam a sincronizar em tempo real.
+1. Nos dois computadores, na mesma rede, abra **Ajustes** e ligue **Conectar com outro computador** (vem desligado).
+2. Em um deles, clique em **Mostrar código**. O código vale uma vez, por 10 minutos.
+3. No outro, digite o código e clique em **Conectar** no computador que apareceu (ou digite o IP).
+4. Pronto: pedidos de agentes de IA, notificações, clipboard e arquivos arrastados passam a sincronizar, criptografados. Da próxima vez não precisa de código; **Esquecer** desfaz o pareamento.
 
 ---
 
