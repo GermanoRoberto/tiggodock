@@ -273,12 +273,36 @@ function refreshPillSummary() {
   }
 }
 
+// Line icons instead of emoji: they can take the colour of the cover
+const CHAT_ICON = 'M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z';
+const NOTICE_ICONS = {
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4',
+  whatsapp: CHAT_ICON,
+  discord: CHAT_ICON,
+  teams: CHAT_ICON,
+  slack: CHAT_ICON,
+  mail: 'M4 6.5h16v11H4zM4.5 7l7.5 6 7.5-6',
+  telegram: 'M20.5 4L3.5 11l6 2.5L12 20zM9.5 13.5L20.5 4',
+  browser: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0zM4 12h16M12 4c-5 5-5 11 0 16c5-5 5-11 0-16z',
+  music: 'M9 17.5V6l10-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0zM19 15.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z',
+  copy: 'M9 9h10v11H9zM15 9V4H5v11h4'
+};
+const pillIcon = document.getElementById('pill-icon');
+function setPillIcon(name) {
+  pillIcon.classList.toggle('hidden', !name);
+  if (name) pillIcon.firstElementChild.setAttribute('d', NOTICE_ICONS[name] || NOTICE_ICONS.bell);
+}
+
 function refreshPillContent() {
   renderHome();
-  island.classList.remove('clock', 'playing');
+  island.classList.remove('clock', 'playing', 'notice');
+  // While something plays, notices wear the colour of its cover
+  island.classList.toggle('tuned', Boolean(currentMedia && currentMedia.title && currentMedia.isPlaying));
+  setPillIcon(null);
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
   pillBadge.classList.toggle('hidden', count === 0);
+  pillBadge.classList.toggle('urgent', pendingPermissions.length > 0);
 
   if (count > 0 && pendingPermissions.length > 0) {
     setMood('alert');
@@ -290,10 +314,11 @@ function refreshPillContent() {
 
   if (activeNotifBanner) {
     setMood('happy');
-    const icon = notifIcon(activeNotifBanner.category);
+    island.classList.add('notice');
+    setPillIcon(activeNotifBanner.category || 'bell');
     const nTitle = activeNotifBanner.title && activeNotifBanner.title !== activeNotifBanner.app ? ` • ${activeNotifBanner.title}` : '';
     const hide = appState.notifHideContent === true;
-    pillTitle.textContent = `${icon} ${activeNotifBanner.app}${hide ? '' : nTitle}`;
+    pillTitle.textContent = `${activeNotifBanner.app}${hide ? '' : nTitle}`;
     pillSub.textContent = (!hide && activeNotifBanner.body) || 'Nova notificação';
     eqBars.classList.add('hidden');
     return;
@@ -301,6 +326,8 @@ function refreshPillContent() {
 
   if (activeMicroBanner) {
     setMood(activeMicroBanner.mood || 'focus');
+    island.classList.toggle('notice', activeMicroBanner.mood !== 'alert');
+    setPillIcon(activeMicroBanner.icon);
     pillTitle.textContent = activeMicroBanner.title;
     pillSub.textContent = activeMicroBanner.sub || '';
     eqBars.classList.add('hidden');
@@ -506,8 +533,8 @@ const QUICK_TABS = { 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-no
 Object.entries(QUICK_TABS).forEach(([id, tab]) => document.getElementById(id).addEventListener('click', () => switchTab(tab)));
 pillBar.addEventListener('wheel', handleTabWheel, { passive: false });
 
-function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400) {
-  activeMicroBanner = { title, sub, mood };
+function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400, icon = null) {
+  activeMicroBanner = { title, sub, mood, icon };
   clearTimeout(microBannerTimer);
   microBannerTimer = setTimeout(() => {
     activeMicroBanner = null;
@@ -1291,7 +1318,7 @@ api.onEvent('clipboard:updated', (history) => {
 
 api.onEvent('clipboard:preview', ({ text }) => {
   if (!text || appState.clipboardPreview === false) return;
-  showMicroBanner('📋 Copiado', text.slice(0, 56), 'happy', 2400);
+  showMicroBanner('Copiado', text.slice(0, 56), 'happy', 2400, 'copy');
 });
 
 api.onEvent('hardware:status', (status) => {
@@ -1348,7 +1375,7 @@ api.onEvent('game:state', (st) => {
   gaming = st.gaming;
   if (gaming) return;
   pollMedia();
-  if (st.held > 0) showMicroBanner(st.held === 1 ? '1 aviso durante o jogo' : `${st.held} avisos durante o jogo`, '', 'happy', 6000);
+  if (st.held > 0) showMicroBanner(st.held === 1 ? '1 aviso durante o jogo' : `${st.held} avisos durante o jogo`, '', 'happy', 6000, 'bell');
 });
 
 api.onEvent('island:mode', ({ mode, reason }) => {

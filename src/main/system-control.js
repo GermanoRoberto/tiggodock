@@ -261,6 +261,8 @@ public static class TiggoTop {
   }
   static bool FullScreen(IntPtr h) {
     RECT s, r;
+    // See-through overlays (screen capture, remote control, recorders) cover the screen without being in use
+    if ((GetWindowLong(h, -20) & 0x080800A0) != 0) return false;
     if (h == IntPtr.Zero || !OnPrimary(h, out s) || !GetWindowRect(h, out r)) return false;
     StringBuilder c = new StringBuilder(64); GetClassName(h, c, 64);
     string n = c.ToString();
@@ -273,7 +275,7 @@ public static class TiggoTop {
     "powerpnt|winword|excel|acrobat|acrord32|teams|ms-teams|zoom|discord|slack|code|cursor|windowsterminal|" +
     "mstsc|msrdc|anydesk|teamviewer|rustdesk|parsecd|vmware|vmware-view|virtualboxvm|vmconnect|" +
     "lockapp|logonui|searchhost|searchapp|startmenuexperiencehost|shellexperiencehost|textinputhost|" +
-    "snippingtool|screenclippinghost|screensketch|photos|explorer|electron|tiggo|";
+    "snippingtool|screenclippinghost|screensketch|photos|explorer|electron|claude|tiggo|";
   static IntPtr game = IntPtr.Zero;
   static IntPtr checkedWindow = IntPtr.Zero;
   static bool checkedIsGame = false;

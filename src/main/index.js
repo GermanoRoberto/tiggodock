@@ -165,8 +165,14 @@ function setTopBusy(busy) {
   if (!busy && islandMode === 'peek') setIslandMode('compact', 'desktop');
 }
 
+let unreadTopStates = 0;
 function setTopState(state) {
-  if (!state) return;
+  if (!state) {
+    // Never stay hidden just because the check stopped answering
+    if (++unreadTopStates < 3 || !gameRunning) return;
+    state = 'free';
+  }
+  unreadTopStates = 0;
   gameRunning = state === 'game';
   setTopBusy(state !== 'free');
   updateGaming();
