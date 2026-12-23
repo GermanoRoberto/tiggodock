@@ -46,17 +46,22 @@ const systemControl = require('./system-control');
 // The window never changes size: it is a transparent canvas at the top of the screen
 // and the island morphs inside it with CSS. Clicks outside the island pass through
 // (setIgnoreMouseEvents), so no Win32 window region or resize is needed anymore.
-const WINDOW_SIZE = { width: 520, height: 590 };
+const WINDOW_SIZE = { width: 600, height: 460 };
 // Island sizes in CSS px; must match styles.css (.island, .collapsed, .peek)
 const ISLAND_SIZE = {
   peek: { width: 120, height: 6 },
   compact: { width: 232, height: 36 },
+  compactRest: { width: 188, height: 36 },
   compactWide: { width: 420, height: 36 },
   sign: { width: 360, height: 152 },
-  expanded: { width: 480, height: 430 }
+  expanded: { width: 540, height: 400 }
 };
 const HIT_MARGIN = 4;
-let pillWide = false;
+let pillSize = 'normal'; // 'rest' (only the clock) | 'normal' | 'wide'
+let hoverSince = 0;
+let leftSince = 0;
+let hoverArmed = true; // after closing, the mouse has to leave before it can open again
+let openedByHover = false;
 
 let mainWindow = null;
 let tray = null;
@@ -117,7 +122,7 @@ function getIslandRect(mode = islandMode) {
   // Use where the window really is: macOS may push it below the menu bar
   const bounds =
     mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : getWindowBounds();
-  const key = mode === 'compact' && pillWide ? 'compactWide' : mode;
+  const key = mode === 'compact' ? { rest: 'compactRest', wide: 'compactWide' }[pillSize] || mode : mode;
   const size = ISLAND_SIZE[key] || ISLAND_SIZE.compact;
   return {
     x: bounds.x + (bounds.width - size.width) / 2,
@@ -147,16 +152,29 @@ function cursorOverIsland() {
 
 function setIslandMode(mode, reason = 'manual') {
   const next = ['peek', 'compact', 'sign', 'expanded'].includes(mode) ? mode : 'compact';
+  const wasExpanded = isExpanded;
   islandMode = next;
   isExpanded = next === 'expanded';
-  if (!isExpanded) expandedForAgent = false;
+  if (!isExpanded) {
+    expandedForAgent = false;
+    openedByHover = false;
+    if (wasExpanded) hoverArmed = false;
+  }
+  hoverSince = leftSince = 0;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
   if (reason === 'display') mainWindow.setBounds(getWindowBounds());
   if (next === 'expanded') {
     setMouseInteractive(true);
-    mainWindow.show();
-    mainWindow.focus();
+    if (reason === 'hover-open') {
+      // Passing the mouse must not steal the keyboard from whatever is being typed
+      openedByHover = true;
+      mainWindow.showInactive();
+    } else {
+      openedByHover = false;
+      mainWindow.show();
+      mainWindow.focus();
+    }
   } else {
     if (!mainWindow.isVisible()) mainWindow.showInactive();
     setMouseInteractive(cursorOverIsland());
@@ -244,6 +262,13 @@ function createWindow() {
     mouseInteractive = null;
     setMouseInteractive(cursorOverIsland());
     mainWindow.webContents.send('island:mode', { mode: islandMode, reason: 'init' });
+  });
+
+  // Using the open notch (click or key) keeps it open until the person clicks elsewhere
+  mainWindow.webContents.on('input-event', (_e, input) => {
+    if (!openedByHover || !['mouseDown', 'keyDown', 'rawKeyDown'].includes(input.type)) return;
+    openedByHover = false;
+    mainWindow.focus();
   });
 
   mainWindow.on('blur', () => {
@@ -467,8 +492,8 @@ function registerIpc() {
     wakeForAlert(8000, 'reminder');
     return { ok: true };
   });
-  ipcMain.handle('island:set-wide', (_e, wide) => {
-    pillWide = Boolean(wide);
+  ipcMain.handle('island:set-pill-size', (_e, size) => {
+    pillSize = ['rest', 'normal', 'wide'].includes(size) ? size : 'normal';
     return { ok: true };
   });
 
@@ -1000,6 +1025,28 @@ function startUpdater() {
   updater.start();
 }
 
+const HOVER_OPEN_MS = 220;
+const HOVER_CLOSE_MS = 900;
+/** Opens the notch when the mouse rests on it and closes it after the mouse leaves. A click keeps it open. */
+function followHover(over, st) {
+  const now = Date.now();
+  if (!over) {
+    hoverSince = 0;
+    if (islandMode !== 'expanded') hoverArmed = true;
+  }
+  if (islandMode === 'compact' && over && hoverArmed && st.openOnHover !== false) {
+    if (!hoverSince) hoverSince = now;
+    else if (now - hoverSince >= HOVER_OPEN_MS) setIslandMode('expanded', 'hover-open');
+    return;
+  }
+  if (islandMode !== 'expanded' || !openedByHover || isPinned || over || pendingAgentIds.size > 0) {
+    leftSince = 0;
+    return;
+  }
+  if (!leftSince) leftSince = now;
+  else if (now - leftSince >= HOVER_CLOSE_MS) setIslandMode('compact', 'hover-close');
+}
+
 function startHoverSensor() {
   hoverTimer = setInterval(() => {
     if (!mainWindow || mainWindow.isDestroyed() || !store) return;
@@ -1009,6 +1056,7 @@ function startHoverSensor() {
     setMouseInteractive(overIsland);
 
     const st = store.getAll();
+    followHover(overIsland, st);
     if (st.autoHide === false) return;
     if (islandMode === 'expanded') return;
 

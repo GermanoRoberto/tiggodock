@@ -8,13 +8,14 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 
 <p align="center">
   <img src="docs/screenshots/inicio.png" width="49%" alt="Painel Início">
-  <img src="docs/screenshots/agentes.png" width="49%" alt="Aprovação de agentes de IA">
+  <img src="docs/screenshots/musica.png" width="49%" alt="Música com disco girando">
 </p>
 <p align="center">
   <img src="docs/screenshots/ferramentas.png" width="49%" alt="Ditado e conversor de arquivos">
   <img src="docs/screenshots/meu-dia.png" width="49%" alt="Clima, agenda e lembretes">
 </p>
 <p align="center">
+  <img src="docs/screenshots/foco.png" width="49%" alt="Foco e água">
   <img src="docs/screenshots/gato-plaquinha.png" width="49%" alt="Gato segurando a plaquinha de lembrete">
 </p>
 
@@ -37,7 +38,8 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
 | **🗂️ Prateleira & Print** | Guarda arquivos na ilha para usar depois e tira print da tela. |
 | **✨ Pergunta à IA (opcional)** | Use a sua chave do Claude, OpenAI ou Gemini. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
-| **🏠 Tela inicial** | Escolha em Ajustes quais cards aparecem (Música, Foco, Água, Agentes); a ilha encolhe para caber só o que está ligado. |
+| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre ao passar o mouse e fecha sozinho (dá para desligar em Ajustes). |
+| **🏠 Tela inicial** | Música, relógio, clima e agenda em cartões, com uma fila de atalhos. Escolha em Ajustes o que aparece. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |
 | **📋 Clipboard & Sync** | Histórico dos últimos 15 textos copiados + opção de sincronização automática de clipboard entre Windows e Mac. |

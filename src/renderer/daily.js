@@ -19,16 +19,19 @@ function renderQuiet() {
   $id('quiet-dot').classList.toggle('hidden', !on);
   $id('chk-quiet').checked = on;
   $id('btn-quiet').setAttribute('aria-pressed', String(on));
+  $id('quick-quiet').classList.toggle('on', on);
 }
 async function setQuiet(until) {
   appState = await api.updateState({ quietUntil: until });
   renderQuiet();
 }
 $id('chk-quiet').addEventListener('change', (e) => setQuiet(e.target.checked ? -1 : 0));
-$id('btn-quiet').addEventListener('click', async () => {
+const toggleQuiet = async () => {
   await setQuiet(isQuiet() ? 0 : -1);
   showToast(isQuiet() ? 'Silêncio ligado: os alertas só ficam na lista.' : 'Silêncio desligado.');
-});
+};
+$id('btn-quiet').addEventListener('click', toggleQuiet);
+$id('quick-quiet').addEventListener('click', toggleQuiet);
 setInterval(renderQuiet, 15000); // a timed silence ends by itself
 
 // ---------------------------------------------------------------- the cat's sign
@@ -90,14 +93,16 @@ function onIslandMode(mode) {
   }
 }
 
-// The big cat is the same drawing as the pill's cat (same coat, same moods)
-{
+// The sign's cat and the one that peeks out are the same drawing as the pill's cat (same coat, same moods)
+for (const id of ['sign-cat', 'rest-cat']) {
   const cat = document.querySelector('.tiggo-svg').cloneNode(true);
-  cat.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
-  cat.querySelector('defs').remove();
+  cat.querySelectorAll('g[id]').forEach((n) => n.removeAttribute('id'));
+  // Its own face mask: the pill's one stops working while the pill is hidden
+  cat.querySelector('clipPath').id = `${id}-face`;
+  cat.querySelector('.tiggo-frajola').setAttribute('clip-path', `url(#${id}-face)`);
   cat.removeAttribute('width');
   cat.removeAttribute('height');
-  $id('sign-cat').append(cat);
+  $id(id).append(cat);
 }
 
 api.onEvent('reminder:due', (item) => {
@@ -130,12 +135,12 @@ function showAnswer(label, text) {
   $id('cmd-answer-label').textContent = label;
   $id('cmd-answer-text').textContent = text;
   $id('cmd-answer').classList.remove('hidden');
-  document.querySelector('#panel-home .grid').classList.add('hidden');
-  $id('home-day').classList.add('hidden');
+  $id('home-main').classList.add('hidden');
   fitIslandHeight();
 }
 function closeAnswer() {
   $id('cmd-answer').classList.add('hidden');
+  $id('home-main').classList.remove('hidden');
   api.resetAi();
   applyHomeCards();
 }
@@ -286,7 +291,7 @@ async function refreshWeather() {
     const info = el('div', 'day-main');
     info.append(el('strong', '', w.text), el('span', '', `${w.city} · sensação de ${w.feels}°${w.days[0].rain ? ` · chuva ${w.days[0].rain}%` : ''}`));
     now.append(el('div', 'weather-temp', `${w.temp}°`), info);
-    $id('weather-hours').append(...w.hours.map((h) => weatherCell(h.time, h.icon, `${h.temp}°`)));
+    $id('weather-hours').append(...w.hours.map((h) => weatherCell(`${parseInt(h.time, 10)}h`, h.icon, `${h.temp}°`)));
     $id('weather-days').append(...w.days.map((d, i) => weatherCell(
       i === 0 ? 'hoje' : new Date(`${d.date}T12:00:00`).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', ''),
       d.icon, `${d.max}°`, `${d.min}°`
@@ -422,7 +427,6 @@ function setArt(url) {
     else img.removeAttribute('src');
     img.classList.toggle('hidden', !url);
   });
-  $id('art-empty').classList.toggle('hidden', Boolean(url));
   fitIslandHeight();
 }
 
@@ -457,13 +461,15 @@ function renderProgress() {
   const m = currentMedia;
   const show = Boolean(m && m.duration);
   if ($id('media-progress').classList.toggle('hidden', !show) === show) fitIslandHeight();
+  if (!show) $id('home-bar').style.width = '0';
   if (!show || seeking) return;
   const pos = Math.min(m.duration, m.position + (m.isPlaying ? (Date.now() - mediaAt) / 1000 : 0));
+  $id('home-bar').style.width = `${(100 * pos) / m.duration}%`;
   setRange($id('rng-seek'), Math.round(pos), Math.round(m.duration));
   $id('media-pos').textContent = mmss(pos);
   $id('media-dur').textContent = mmss(m.duration);
 }
-setInterval(() => { if (expanded && activeTab === 'media') renderProgress(); }, 1000);
+setInterval(() => { if (expanded && ['home', 'media'].includes(activeTab)) renderProgress(); }, 1000);
 $id('rng-seek').addEventListener('input', (e) => {
   seeking = true;
   setRange(e.target, Number(e.target.value), Number(e.target.max));
@@ -545,9 +551,18 @@ async function addFilesToShelf(files) {
   renderShelf(await api.addToShelf(files.map((f) => api.getFilePath(f)).filter(Boolean)));
 }
 $id('btn-shelf-clear').addEventListener('click', async () => renderShelf(await api.clearShelf()));
-$id('btn-print').addEventListener('click', async () => {
+const printScreen = async () => {
   const r = await api.takeScreenshot();
   if (r.error) showToast(r.error, 5000);
+};
+$id('btn-print').addEventListener('click', printScreen);
+$id('quick-print').addEventListener('click', printScreen);
+
+// The record shows the cover in the middle; a click switches to the plain cover and back
+$id('record').classList.toggle('cover', localStorage.getItem('musicLook') === 'cover');
+$id('record').addEventListener('click', () => {
+  const cover = $id('record').classList.toggle('cover');
+  localStorage.setItem('musicLook', cover ? 'cover' : 'record');
 });
 api.onEvent('shelf:updated', ({ items, shot }) => {
   renderShelf(items);

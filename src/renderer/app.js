@@ -35,7 +35,7 @@ let activeMicroBanner = null;
 let microBannerTimer = null;
 let activeGreeting = null;
 let greetingTimer = null;
-const TAB_ORDER = ['home', 'day', 'agents', 'notifs', 'media', 'tools', 'settings'];
+const TAB_ORDER = ['home', 'media', 'focus', 'day', 'notifs', 'agents', 'tools', 'settings'];
 let lastWheelSwitch = 0;
 
 const TIGGO_GREETINGS = [
@@ -168,8 +168,8 @@ async function setExpanded(next) {
   await api.setExpanded(expanded);
 }
 
-// Older screens were merged: voice/files -> tools, focus -> home, lan -> settings
-const TAB_ALIASES = { voice: 'tools', files: 'tools', focus: 'home', lan: 'settings' };
+// Older screens were merged: voice/files -> tools, lan -> settings
+const TAB_ALIASES = { voice: 'tools', files: 'tools', lan: 'settings' };
 function switchTab(requested) {
   const tabName = TAB_ALIASES[requested] || requested;
   activeTab = tabName;
@@ -179,7 +179,10 @@ function switchTab(requested) {
     refreshPillSummary();
   }
   document.querySelectorAll('.tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === tabName);
+    const on = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+    if (on) document.getElementById('head-page').textContent = btn.title;
   });
   document.querySelectorAll('.panel').forEach((panel) => {
     panel.classList.toggle('active', panel.id === `panel-${tabName}`);
@@ -187,16 +190,13 @@ function switchTab(requested) {
   fitIslandHeight();
 }
 
-// Home and music only hold a few cards: shrink the open island to fit them
-const FULL_HEIGHT = 430;
-const TALL_HEIGHT = 560; // these can hold more cards
-const FIT_TABS = new Set(['home', 'day', 'media', 'tools']);
+// The open island is always as short as its page
+const MAX_HEIGHT = 400;
 let fittedHeight = null;
 function fitIslandHeight() {
-  let height = FULL_HEIGHT;
-  const limit = ['home', 'day', 'tools'].includes(activeTab) ? TALL_HEIGHT : FULL_HEIGHT;
+  let height = MAX_HEIGHT;
   const panel = document.getElementById(`panel-${activeTab}`);
-  if (panel && FIT_TABS.has(activeTab)) {
+  if (panel) {
     const items = [...panel.children].filter((el) => el.offsetParent !== null);
     const body = document.getElementById('expanded-body');
     if (items.length > 0 && body) {
@@ -207,7 +207,7 @@ function fitIslandHeight() {
         return y;
       };
       const bottom = Math.max(...items.map(bottomIn));
-      height = Math.min(limit, Math.ceil(44 + bottom + 14));
+      height = Math.min(MAX_HEIGHT, Math.ceil(44 + bottom + 30)); // header above, page dots below
     }
   }
   if (height === fittedHeight) return;
@@ -216,20 +216,16 @@ function fitIslandHeight() {
   api.setIslandHeight(height);
 }
 
+// Lists fill up at any time (alerts, requests, reminders): follow the content
+new MutationObserver(() => requestAnimationFrame(fitIslandHeight)).observe(document.getElementById('expanded-body'), {
+  subtree: true, childList: true, attributes: true, attributeFilter: ['class']
+});
+
 // Home cards the user can switch on/off in Settings
 function applyHomeCards() {
-  const cards = [...document.querySelectorAll('[data-home]')];
-  let visible = [];
-  cards.forEach((card) => {
-    const on = appState[card.dataset.home] !== false;
-    card.classList.toggle('hidden', !on);
-    card.classList.remove('span-2');
-    if (on) visible.push(card);
+  document.querySelectorAll('[data-home]').forEach((node) => {
+    node.classList.toggle('hidden', appState[node.dataset.home] === false);
   });
-  // An odd card out takes the whole row instead of leaving a hole
-  if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('span-2');
-  document.getElementById('home-empty').classList.toggle('hidden', visible.length > 0);
-  document.querySelector('#panel-home .grid').classList.toggle('hidden', visible.length === 0);
   applyHomeExtras();
   document.querySelectorAll('[data-home-toggle]').forEach((chk) => {
     chk.checked = appState[chk.dataset.homeToggle] !== false;
@@ -261,15 +257,15 @@ function formatTime(sec) {
 }
 
 // Pill grows when it has a message (alert, agent, music) so the text is not cut
-let pillWide = false;
+let pillSize = '';
 function refreshPillSummary() {
   refreshPillContent();
   const text = `${pillTitle.textContent} ${pillSub.textContent}`.trim();
-  const wide = text.length > 22;
-  island.classList.toggle('wide', wide);
-  if (wide !== pillWide) {
-    pillWide = wide;
-    api.setPillWide(wide);
+  const size = island.classList.contains('clock') ? 'rest' : text.length > 22 ? 'wide' : 'normal';
+  island.classList.toggle('wide', size === 'wide');
+  if (size !== pillSize) {
+    pillSize = size;
+    api.setPillSize(size);
   }
 }
 
@@ -351,9 +347,59 @@ function refreshPillContent() {
   eqBars.classList.add('hidden');
   // Idle: just the time, like a clock living in the notch
   island.classList.add('clock');
-  pillTitle.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  pillTitle.textContent = '';
   pillSub.textContent = '';
 }
+
+// --- Clock: rolling digits, shared by the resting notch, the open header and the home page ---
+function rollDigits(node, text) {
+  if (node.dataset.text === text) return;
+  const before = node.dataset.text || '';
+  node.dataset.text = text;
+  if (node.children.length !== text.length) {
+    node.replaceChildren(...[...text].map((ch) => {
+      const cell = document.createElement('span');
+      cell.className = ch === ':' ? 'digit colon' : 'digit';
+      cell.textContent = ch;
+      return cell;
+    }));
+    return;
+  }
+  [...text].forEach((ch, i) => {
+    if (ch === before[i]) return;
+    const cell = node.children[i];
+    cell.textContent = ch;
+    cell.classList.remove('roll');
+    void cell.offsetWidth; // restarts the animation
+    cell.classList.add('roll');
+  });
+}
+
+const clockNodes = ['rest-clock', 'head-clock', 'home-clock'].map((id) => document.getElementById(id));
+const dateText = (options) => new Date().toLocaleDateString('pt-BR', options).replace(/\./g, '');
+function tickClock() {
+  const now = new Date();
+  const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  clockNodes.forEach((node) => rollDigits(node, time));
+  const short = dateText({ weekday: 'short', day: 'numeric', month: 'short' }).replace(/ de /g, ' ');
+  document.getElementById('head-date').textContent = short;
+  document.getElementById('home-weekday').textContent = dateText({ weekday: 'short' });
+  document.getElementById('home-date').textContent = dateText({ day: 'numeric', month: 'short' }).replace(' de ', ' ');
+  // Wake up right after the minute turns, so the clock is never late
+  setTimeout(tickClock, 60000 - (Date.now() % 60000) + 20);
+}
+tickClock();
+
+// After resting for a while the clock fades and the cat peeks out for a moment
+const PEEK_EVERY_MS = 24000;
+const PEEK_FOR_MS = 5200;
+function peekCat() {
+  if (!island.classList.contains('clock') || !island.classList.contains('collapsed') || island.matches(':hover')) return;
+  island.classList.add('cat-peek');
+  setTimeout(() => island.classList.remove('cat-peek'), PEEK_FOR_MS);
+}
+setInterval(peekCat, PEEK_EVERY_MS);
+pillBar.addEventListener('mouseenter', () => island.classList.remove('cat-peek'));
 
 // --- Home dashboard + tab dots ---
 function renderHome() {
@@ -364,15 +410,9 @@ function renderHome() {
   document.getElementById('home-artist').textContent = playing
     ? currentMedia.artist || currentMedia.source || ''
     : 'Spotify, YouTube ou Apple Music';
+  document.getElementById('record').classList.toggle('spinning', Boolean(playing && currentMedia.isPlaying));
 
   const waiting = pendingPermissions.length;
-  const card = document.getElementById('home-agents');
-  card.classList.toggle('waiting', waiting > 0);
-  document.getElementById('home-agents-status').textContent =
-    waiting === 0 ? 'Tudo tranquilo' : waiting === 1 ? '1 pedido esperando' : `${waiting} pedidos esperando`;
-  document.getElementById('home-agents-sub').textContent =
-    waiting === 0 ? 'Nenhum pedido esperando você.' : `${pendingPermissions[0].agent}: ${pendingPermissions[0].command}`;
-
   document.getElementById('tab-dot-agents').classList.toggle('hidden', waiting === 0);
   document.getElementById('tab-dot-notifs').classList.toggle('hidden', unreadNotifs === 0);
 }
@@ -400,14 +440,14 @@ window.addEventListener('mousemove', (e) => {
 
 // --- Pill & Navigation events ---
 // Opening the island jumps straight to what is waiting: agent request first, then new alerts
+function jumpToWaiting() {
+  if (pendingPermissions.length > 0) {
+    if (activeTab !== 'agents') tabBeforeAgent = activeTab;
+    switchTab('agents');
+  } else if (unreadNotifs > 0) switchTab('notifs');
+}
 function toggleFromPill() {
-  if (!expanded) {
-    if (pendingPermissions.length > 0) {
-      if (activeTab !== 'agents') tabBeforeAgent = activeTab;
-      switchTab('agents');
-    }
-    else if (unreadNotifs > 0) switchTab('notifs');
-  }
+  if (!expanded) jumpToWaiting();
   setExpanded(!expanded);
 }
 pillBar.addEventListener('click', toggleFromPill);
@@ -437,13 +477,16 @@ function handleTabWheel(e) {
     if (e.deltaY > 0) setExpanded(true);
     return;
   }
-  const idx = TAB_ORDER.indexOf(activeTab);
-  const step = e.deltaY > 0 ? 1 : -1;
-  const next = TAB_ORDER[(idx + step + TAB_ORDER.length) % TAB_ORDER.length];
-  switchTab(next);
+  stepTab(e.deltaY > 0 ? 1 : -1);
 }
-const xHead = document.querySelector('.x-head');
-if (xHead) xHead.addEventListener('wheel', handleTabWheel, { passive: false });
+document.querySelector('.tabs').addEventListener('wheel', handleTabWheel, { passive: false });
+function stepTab(step) {
+  switchTab(TAB_ORDER[(TAB_ORDER.indexOf(activeTab) + step + TAB_ORDER.length) % TAB_ORDER.length]);
+}
+document.getElementById('page-prev').addEventListener('click', () => stepTab(-1));
+document.getElementById('page-next').addEventListener('click', () => stepTab(1));
+const QUICK_TABS = { 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-notifs': 'notifs', 'quick-shelf': 'tools', 'btn-settings': 'settings', 'home-clock-card': 'day' };
+Object.entries(QUICK_TABS).forEach(([id, tab]) => document.getElementById(id).addEventListener('click', () => switchTab(tab)));
 pillBar.addEventListener('wheel', handleTabWheel, { passive: false });
 
 function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400) {
@@ -457,6 +500,13 @@ function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400) {
 }
 
 function renderHardwareDots(status) {
+  const battery = document.getElementById('head-battery');
+  const pct = status && status.hasBattery ? status.batteryPct : null;
+  battery.classList.toggle('hidden', typeof pct !== 'number');
+  battery.classList.toggle('charging', Boolean(status && status.charging));
+  battery.classList.toggle('low', typeof pct === 'number' && pct <= 20);
+  battery.style.setProperty('--pct', `${pct || 0}%`);
+  battery.title = `Bateria ${pct}%`;
   const enabled = appState.hardwareIndicators !== false;
   const showCam = enabled && Boolean(status && status.camActive);
   const showMic = enabled && Boolean(status && status.micActive);
@@ -676,8 +726,6 @@ function mediaControl(action) {
 document.querySelectorAll('[data-media]').forEach((b) =>
   b.addEventListener('click', () => mediaControl(b.dataset.media))
 );
-document.getElementById('btn-home-agents').addEventListener('click', () => switchTab('agents'));
-setInterval(() => refreshPillSummary(), 15000); // keeps the idle clock fresh
 
 document.getElementById('btn-media-prev').addEventListener('click', () => api.mediaControl('prev'));
 document.getElementById('btn-media-play').addEventListener('click', () => mediaControl('playpause'));
@@ -686,10 +734,15 @@ document.getElementById('btn-media-next').addEventListener('click', () => api.me
 // --- TAB 3: FOCUS & WATER ---
 function renderFocusAndWater() {
   document.getElementById('focus-timer').textContent = formatTime(focusSeconds);
-  const total = focusTotal;
   document.getElementById('focus-label').textContent = focusKind === 'pausa' ? 'Pausa' : 'Foco';
-  const ring = document.getElementById('focus-ring');
-  if (ring) ring.style.strokeDashoffset = String(169.6 * (1 - focusSeconds / total));
+  // One block = 5 minutes; the block being used up fades out
+  document.querySelectorAll('#focus-bar button').forEach((block, i) => {
+    block.style.setProperty('--on', String(Math.max(0, Math.min(1, focusSeconds / 300 - i))));
+  });
+  document.getElementById('sel-break').value = String(appState.breakMinutes || 5);
+  document.getElementById('quick-focus-text').textContent = focusRunning ? formatTime(focusSeconds) : '';
+  document.getElementById('quick-focus').classList.toggle('on', focusRunning);
+  document.getElementById('quick-water-text').textContent = `${appState.waterToday || 0}/${appState.waterGoal || 8}`;
   const dots = document.getElementById('water-dots');
   if (dots) {
     const goal = appState.waterGoal || 8;
@@ -701,6 +754,7 @@ function renderFocusAndWater() {
       dots.appendChild(d);
     }
   }
+  document.getElementById('btn-focus-reset').classList.toggle('hidden', !focusRunning && focusSeconds === focusTotal);
   document.getElementById('btn-focus-toggle').textContent = focusRunning ? 'Pausar' : 'Iniciar';
   document.getElementById('water-today').textContent = String(appState.waterToday || 0);
   document.getElementById('water-goal').textContent = String(appState.waterGoal || 8);
@@ -764,18 +818,36 @@ document.getElementById('btn-focus-toggle').addEventListener('click', () => {
 });
 document.getElementById('btn-focus-reset').addEventListener('click', resetFocus);
 
+const focusBar = document.getElementById('focus-bar');
+for (let i = 1; i <= 12; i++) {
+  const block = document.createElement('button');
+  block.title = `${i * 5} minutos`;
+  block.setAttribute('aria-label', block.title);
+  block.addEventListener('click', async () => {
+    if (focusRunning) return showToast('Pause ou zere para mudar o tempo.');
+    appState = await api.updateState({ focusMinutes: i * 5 });
+    resetFocus();
+  });
+  focusBar.appendChild(block);
+}
+document.getElementById('sel-break').addEventListener('change', async (e) => {
+  appState = await api.updateState({ breakMinutes: Number(e.target.value) });
+});
+
 async function drinkWater() {
   appState = await api.incrementWater(1);
   renderFocusAndWater();
   setMood('water', 1600);
 }
 
-document.getElementById('btn-water-add').addEventListener('click', async () => {
+async function drinkFromButton() {
   appState = await api.incrementWater(1);
   renderFocusAndWater();
   setMood('water', 1600);
   showToast(`Boa! ${appState.waterToday}/${appState.waterGoal} copos hoje.`);
-});
+}
+document.getElementById('btn-water-add').addEventListener('click', drinkFromButton);
+document.getElementById('quick-water').addEventListener('click', drinkFromButton);
 
 document.getElementById('btn-water-sub').addEventListener('click', async () => {
   appState = await api.incrementWater(-1);
@@ -1258,8 +1330,9 @@ api.onEvent('island:mode', ({ mode, reason }) => {
   island.classList.toggle('peek', mode === 'peek');
   island.classList.toggle('collapsed', mode === 'compact');
   island.classList.toggle('sign-mode', mode === 'sign');
+  if (expanded && reason === 'hover-open') jumpToWaiting();
   onIslandMode(mode);
-  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0) {
+  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0 && appState.openOnHover === false) {
     triggerRandomGreeting();
   }
   if (expanded && activeTab === 'notifs') {

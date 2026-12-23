@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="island" class="island collapsed" data-mood="idle" data-coat="white">
+  <div id="island" class="island collapsed" data-mood="idle" data-coat="white" data-tab="home">
+   <div class="island-clip">
     <div class="glow" aria-hidden="true"></div>
     <!-- Top Compact Pill Header (always visible) -->
     <div id="pill-bar" class="pill-bar" role="button" tabindex="0" aria-label="Expandir ou recolher Tiggo">
@@ -60,6 +61,17 @@
         <span id="pill-sub" class="pill-sub"></span>
       </div>
 
+      <!-- Resting notch: only the clock; now and then the cat takes its place -->
+      <div class="rest" aria-hidden="true">
+        <span class="rest-mid">
+          <span id="rest-clock" class="rest-clock"></span>
+          <span id="rest-cat" class="rest-cat"></span>
+        </span>
+      </div>
+
+      <!-- Open notch: date and time always on top -->
+      <div class="head-line"><span id="head-page"></span><span id="head-battery" class="head-battery hidden"></span><span id="head-date"></span><strong id="head-clock"></strong></div>
+
       <div class="pill-right">
         <svg id="quiet-dot" class="ic quiet-dot hidden" viewBox="0 0 24 24" role="img" aria-label="Modo silêncio"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></svg>
         <span id="cam-dot" class="priv-dot cam hidden" title="Câmera em uso"></span>
@@ -85,39 +97,42 @@
 
     <!-- Expanded Workspace -->
     <div id="expanded-body" class="expanded-body">
-      <header class="x-head">
-        <nav class="tabs" role="tablist" aria-label="Telas do Tiggo">
-          <button class="tab active" data-tab="home" role="tab" title="Início"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></button>
-          <button class="tab" data-tab="day" role="tab" title="Meu dia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></button>
-          <button class="tab" data-tab="agents" role="tab" title="Agentes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg><span class="tab-dot hidden" id="tab-dot-agents"></span></button>
-          <button class="tab" data-tab="notifs" role="tab" title="Alertas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span class="tab-dot hidden" id="tab-dot-notifs"></span></button>
-          <button class="tab" data-tab="media" role="tab" title="Música"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg></button>
-          <button class="tab" data-tab="tools" role="tab" title="Voz e arquivos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg></button>
-          <button class="tab" data-tab="settings" role="tab" title="Ajustes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
-        </nav>
-        <div class="head-actions">
-          <button id="btn-pin" class="icon-ghost" title="Fixar aberta"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/></svg></button>
-          <button id="btn-collapse" class="icon-ghost" title="Recolher (Esc)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 14.5L12 9l5.5 5.5"/></svg></button>
-        </div>
-      </header>
-
-      <div id="toast" class="toast hidden"></div>
-
-      <!-- HOME -->
-      <section class="panel active" id="panel-home">
         <div id="cmd-box" class="cmd-box" data-home-extra="homeCommand">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12.5 17H19"/></svg>
           <input id="cmd-input" class="cmd-input" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="Peça algo: abrir Spotify, timer 10 min, 350*3" aria-label="Comando, conta ou pergunta" />
           <span id="cmd-preview" class="cmd-preview"></span>
           <button id="cmd-mic" class="icon-ghost sm" title="Falar em vez de digitar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg></button>
         </div>
-        <div id="cmd-answer" class="card cmd-answer hidden">
-          <div class="cmd-answer-head"><span id="cmd-answer-label" class="card-label"></span>
-            <div class="btn-row"><button id="cmd-copy" class="link-btn">Copiar</button><button id="cmd-close" class="link-btn">Fechar</button></div>
-          </div>
-          <div id="cmd-answer-text" class="cmd-answer-text"></div>
+        <div class="head-actions">
+          <button id="btn-pin" class="icon-ghost" title="Fixar aberta"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/></svg></button>
+          <button id="btn-collapse" class="icon-ghost" title="Recolher (Esc)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 14.5L12 9l5.5 5.5"/></svg></button>
         </div>
-        <div id="home-day" class="home-day">
+
+      <div id="toast" class="toast hidden"></div>
+
+      <!-- HOME -->
+      <section class="panel active" id="panel-home">
+        <div id="home-main" class="home-main">
+          <div class="home-cards">
+            <div class="card home-media" id="home-media" data-home="homeMedia">
+              <img class="art small hidden" data-art alt="" />
+              <div class="home-media-main">
+                <div class="home-media-top">
+                  <div class="media-info"><div class="home-track" id="home-track">Nada tocando</div><div class="home-artist" id="home-artist"></div></div>
+                  <div class="bare-controls">
+                    <button data-media="prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.5 6.5v11L4 12zM20 6.5v11L12.5 12z"/></svg></button>
+                    <button class="play-btn" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
+                    <button data-media="next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 6.5v11L20 12zM4 6.5v11l7.5-5.5z"/></svg></button>
+                  </div>
+                </div>
+                <div class="home-bar"><i id="home-bar"></i></div>
+              </div>
+            </div>
+            <button class="card home-clock-card" id="home-clock-card" title="Ver o dia">
+              <span id="home-clock" class="home-clock"></span>
+              <span class="home-date"><b id="home-weekday"></b> <span id="home-date"></span></span>
+            </button>
+        <div id="home-day" class="card home-day">
           <button id="home-weather" class="day-chip" data-home-extra="homeWeather" title="Ver a previsão">
             <span id="home-weather-icon" class="day-icon"></span>
             <span class="day-main"><strong id="home-weather-temp">Clima</strong><span id="home-weather-sub">Escolher cidade</span></span>
@@ -127,63 +142,53 @@
             <span class="day-main"><strong id="home-agenda-title">Agenda</strong><span id="home-agenda-sub">Conectar agenda</span></span>
           </button>
         </div>
-        <div class="grid">
-          <div class="card card-media" id="home-media" data-home="homeMedia">
-            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg> Tocando</div>
-            <div class="home-now">
-              <img class="art small hidden" data-art alt="" />
-              <div class="media-info">
-                <div class="home-track" id="home-track">Nada tocando</div>
-                <div class="home-artist" id="home-artist">Spotify, YouTube ou Apple Music</div>
-              </div>
-            </div>
-            <div class="media-controls">
-              <button class="round-btn" data-media="prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" class="ic fill"><path d="M7 6v12M18 6.5v11l-8-5.5z"/></svg></button>
-              <button class="round-btn solid play-btn" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
-              <button class="round-btn" data-media="next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
-            </div>
           </div>
-
-          <div class="card card-focus" data-home="homeFocus">
-            <div class="card-label" id="focus-label">Foco</div>
-            <div class="ring-wrap">
-              <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
-                <circle class="ring-track" cx="32" cy="32" r="27"/>
-                <circle class="ring-fill" id="focus-ring" cx="32" cy="32" r="27"/>
-              </svg>
-              <div id="focus-timer" class="ring-time">25:00</div>
-            </div>
-            <div class="btn-row">
-              <button id="btn-focus-toggle" class="btn primary sm">Iniciar</button>
-              <button id="btn-focus-reset" class="btn ghost sm">Zerar</button>
-            </div>
-          </div>
-
-          <div class="card card-water" data-home="homeWater">
-            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg> Água</div>
-            <div class="water-count"><span id="water-today">0</span><span class="water-goal">de <span id="water-goal">8</span> copos</span></div>
-            <div class="water-dots" id="water-dots"></div>
-            <div class="btn-row">
-              <button id="btn-water-add" class="btn primary sm">Bebi</button>
-              <button id="btn-water-sub" class="btn ghost sm" title="Desfazer">−1</button>
-            </div>
-          </div>
-
-          <div class="card card-agents" id="home-agents" data-home="homeAgents">
-            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg> Agentes</div>
-            <div class="home-agents-status" id="home-agents-status">Tudo tranquilo</div>
-            <div class="home-agents-sub" id="home-agents-sub">Nenhum pedido esperando você.</div>
-            <button class="btn ghost sm" id="btn-home-agents">Abrir</button>
+          <div class="quick-row">
+            <button class="quick" id="quick-focus" data-home="homeFocus" title="Foco"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5"/></svg><span id="quick-focus-text"></span></button>
+            <button class="quick" id="quick-water" data-home="homeWater" title="Bebi um copo de água"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg><span id="quick-water-text"></span></button>
+            <button class="quick" id="quick-agents" data-home="homeAgents" title="Agentes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg><i id="tab-dot-agents" class="quick-dot hidden"></i></button>
+            <button class="quick" id="quick-notifs" title="Alertas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><i id="tab-dot-notifs" class="quick-dot hidden"></i></button>
+            <button class="quick" id="quick-quiet" title="Modo silêncio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></svg></button>
+            <button class="quick" id="quick-print" title="Print da tela"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button class="quick" id="quick-shelf" title="Prateleira, voz e arquivos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg></button>
+            <button class="quick" id="btn-settings" title="Ajustes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
           </div>
         </div>
-        <div id="home-empty" class="empty-card hidden">
-          <div class="empty-title">Tela inicial vazia</div>
-          <div class="empty-sub">Escolha o que aparece aqui em Ajustes › Tela inicial.</div>
+        <div id="cmd-answer" class="card cmd-answer hidden">
+          <div class="cmd-answer-head"><span id="cmd-answer-label" class="card-label"></span>
+            <div class="btn-row"><button id="cmd-copy" class="link-btn">Copiar</button><button id="cmd-close" class="link-btn">Fechar</button></div>
+          </div>
+          <div id="cmd-answer-text" class="cmd-answer-text"></div>
+        </div>
+      </section>
+
+      <!-- FOCUS + WATER -->
+      <section class="panel" id="panel-focus">
+        <div class="focus-top">
+          <div class="focus-main">
+            <div class="focus-scale" aria-hidden="true"><span>15</span><span>30</span><span>45</span><span>60</span></div>
+            <div id="focus-bar" class="focus-bar" role="group" aria-label="Minutos de foco"></div>
+          </div>
+          <div class="focus-side">
+            <div id="focus-timer" class="focus-time">25:00</div>
+            <div id="focus-label" class="focus-label">Foco</div>
+          </div>
+        </div>
+        <div class="focus-row">
+          <label class="focus-break">Pausa <select id="sel-break" class="input select"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></label>
+          <div class="btn-row"><button id="btn-focus-reset" class="btn ghost sm">Zerar</button><button id="btn-focus-toggle" class="btn focus-btn sm">Iniciar</button></div>
+        </div>
+        <div class="water-row">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg>
+          <div class="water-count"><strong id="water-today">0</strong> de <span id="water-goal">8</span></div>
+          <div class="water-dots" id="water-dots"></div>
+          <button id="btn-water-sub" class="btn ghost sm" title="Desfazer">−1</button>
+          <button id="btn-water-add" class="btn water-btn sm">Bebi</button>
         </div>
       </section>
 
       <!-- MY DAY: weather, agenda, reminders -->
-      <section class="panel" id="panel-day">
+      <section class="panel cols" id="panel-day">
         <div class="card day-card">
           <div class="day-head"><span class="card-label">Clima</span><button id="btn-city-change" class="link-btn hidden">Trocar cidade</button></div>
           <div id="weather-now" class="weather-now hidden"></div>
@@ -248,8 +253,7 @@
       <!-- MEDIA -->
       <section class="panel" id="panel-media">
         <div class="media-hero">
-          <img class="art big hidden" data-art alt="Capa do álbum" />
-          <div id="art-empty" class="art big empty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg></div>
+          <button id="record" class="record" title="Trocar entre disco e capa"><img class="art hidden" data-art alt="Capa do álbum" /><span class="record-hole"></span></button>
           <div class="media-side">
           <div class="media-info">
             <div id="media-track" class="media-track">Nada tocando agora</div>
@@ -267,7 +271,7 @@
       </section>
 
       <!-- TOOLS: voice + files -->
-      <section class="panel" id="panel-tools">
+      <section class="panel cols" id="panel-tools">
         <div class="card shelf-card">
           <div class="day-head"><span class="card-label">Prateleira</span>
             <div class="btn-row"><button id="btn-shelf-clear" class="link-btn hidden">Esvaziar</button><button id="btn-print" class="btn ghost sm"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg> Print da tela</button></div>
@@ -378,6 +382,7 @@
         <div class="group-label">Sistema</div>
         <div class="card list-card">
           <label class="row"><span>Indicadores câmera/mic e alertas (Caps, bateria)</span><input type="checkbox" class="switch" id="chk-hw-indicators" checked /></label>
+          <label class="row"><span>Abrir só de passar o mouse</span><input type="checkbox" class="switch" data-setting="openOnHover" checked /></label>
           <label class="row"><span>Esconder no topo quando não estiver usando</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
           <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
           <label class="row"><span>Atualizar sozinho quando sair versão nova</span><input type="checkbox" class="switch" id="chk-auto-update" checked /></label>
@@ -386,7 +391,21 @@
           <div class="row"><span class="muted">Tiggo · open-source (MIT) · inspirado no Coucou</span><button id="btn-quit" class="btn danger-ghost sm">Fechar Tiggo</button></div>
         </div>
       </section>
+
+      <button id="page-prev" class="page-arrow prev" title="Tela anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6L9 12l5.5 6"/></svg></button>
+      <button id="page-next" class="page-arrow next" title="Próxima tela"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6L15 12l-5.5 6"/></svg></button>
+      <nav class="tabs" role="tablist" aria-label="Telas do Tiggo">
+        <button class="tab active" data-tab="home" role="tab" title="Início" aria-label="Início"></button>
+        <button class="tab" data-tab="media" role="tab" title="Música" aria-label="Música"></button>
+        <button class="tab" data-tab="focus" role="tab" title="Foco e água" aria-label="Foco e água"></button>
+        <button class="tab" data-tab="day" role="tab" title="Meu dia" aria-label="Meu dia"></button>
+        <button class="tab" data-tab="notifs" role="tab" title="Alertas" aria-label="Alertas"></button>
+        <button class="tab" data-tab="agents" role="tab" title="Agentes" aria-label="Agentes"></button>
+        <button class="tab" data-tab="tools" role="tab" title="Voz e arquivos" aria-label="Voz e arquivos"></button>
+        <button class="tab" data-tab="settings" role="tab" title="Ajustes" aria-label="Ajustes"></button>
+      </nav>
     </div>
+   </div>
   </div>
 
   <script src="app.js"></script>
