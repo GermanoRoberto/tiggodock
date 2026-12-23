@@ -89,8 +89,9 @@ function showToast(msg, duration = 3200) {
 
 // Gentle synthesized chime via Web Audio API (zero external audio files)
 let chimeCtx = null;
+let gaming = false; // hidden during a full-screen game
 function playNotifChime() {
-  if (appState.notifSound === false || isQuiet()) return;
+  if (gaming || appState.notifSound === false || isQuiet()) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -1341,6 +1342,13 @@ api.onEvent('notif:new', (item) => {
   renderNotifications();
 });
 
+api.onEvent('game:state', (st) => {
+  gaming = st.gaming;
+  if (gaming) return;
+  pollMedia();
+  if (st.held > 0) showMicroBanner(st.held === 1 ? '1 aviso durante o jogo' : `${st.held} avisos durante o jogo`, '', 'happy', 6000);
+});
+
 api.onEvent('island:mode', ({ mode, reason }) => {
   expanded = mode === 'expanded';
   island.classList.toggle('peek', mode === 'peek');
@@ -1397,6 +1405,6 @@ async function init() {
   document.getElementById('chk-auto-update').checked = appState.autoUpdate !== false;
   renderUpdate(await api.getUpdateStatus());
   pollMedia();
-  setInterval(pollMedia, 5000);
+  setInterval(() => { if (!gaming) pollMedia(); }, 5000);
 }
 // init() is called at the end of daily.js, once both files are loaded

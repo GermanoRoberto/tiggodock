@@ -244,6 +244,8 @@ public static class TiggoTop {
   [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
   [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref INFO i);
@@ -263,8 +265,40 @@ public static class TiggoTop {
     if (n == "Progman" || n == "WorkerW" || n.StartsWith("Shell_") || n == "XamlExplorerHostIslandWindow") return false;
     return r.L <= s.L && r.T <= s.T && r.R >= s.R && r.B >= s.B;
   }
-  public static bool Busy() {
-    if (FullScreen(GetForegroundWindow())) return true;
+  // Full screen, but not a game: browsers, players, slides, remote desktops, and Windows' own full-screen panels
+  const string NotGames = "|chrome|msedge|firefox|opera|brave|vivaldi|arc|zen|librewolf|waterfox|chromium|iexplore|duckduckgo|" +
+    "vlc|mpv|mpc-hc|mpc-hc64|mpc-be64|potplayermini64|wmplayer|microsoft.media.player|netflix|spotify|obs64|" +
+    "powerpnt|winword|excel|acrobat|acrord32|teams|ms-teams|zoom|discord|slack|code|cursor|windowsterminal|" +
+    "mstsc|msrdc|anydesk|teamviewer|rustdesk|parsecd|vmware|vmware-view|virtualboxvm|vmconnect|" +
+    "lockapp|logonui|searchhost|searchapp|startmenuexperiencehost|shellexperiencehost|textinputhost|" +
+    "snippingtool|screenclippinghost|screensketch|photos|explorer|electron|tiggo|";
+  static IntPtr game = IntPtr.Zero;
+  static IntPtr checkedWindow = IntPtr.Zero;
+  static bool checkedIsGame = false;
+  static bool IsGame(IntPtr h) {
+    if (h == checkedWindow) return checkedIsGame;
+    checkedWindow = h;
+    int style = GetWindowLong(h, -16);
+    // With the taskbar hidden, a maximized app also covers the screen; it still has a title bar or a sizing border
+    if ((style & 0x00C00000) == 0x00C00000 || (IsZoomed(h) && (style & 0x00040000) != 0)) return checkedIsGame = false;
+    string name = "";
+    try {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      using (System.Diagnostics.Process p = System.Diagnostics.Process.GetProcessById((int)pid)) name = p.ProcessName.ToLowerInvariant();
+    } catch { }
+    return checkedIsGame = !name.EndsWith(".scr") && NotGames.IndexOf("|" + name + "|") < 0;
+  }
+  public static string State() {
+    IntPtr front = GetForegroundWindow();
+    bool full = FullScreen(front);
+    if (full && IsGame(front)) { game = front; return "game"; }
+    // Using the other monitor while the game stays open on this one
+    RECT s;
+    if (game != IntPtr.Zero && front != IntPtr.Zero && !OnPrimary(front, out s) && IsWindowVisible(game) && !IsIconic(game) && FullScreen(game)) return "game";
+    game = IntPtr.Zero;
+    return full || AnyMaximized() ? "full" : "free";
+  }
+  static bool AnyMaximized() {
     bool found = false;
     EnumWindows(delegate(IntPtr h, IntPtr p) {
       if (!IsWindowVisible(h) || IsIconic(h) || !IsZoomed(h)) return true;
@@ -281,15 +315,20 @@ public static class TiggoTop {
 }
 `;
 
-/** Windows: true/false, or null when it could not be read. The Mac answer comes from mac-hardware.js. */
-async function isTopBusy() {
+let windowTypesReady = false;
+/** Windows: 'game' | 'full' | 'free', or null when it could not be read. The Mac answer comes from mac-hardware.js. */
+async function getTopState() {
   if (!isWin) return null;
-  const { stdout } = await psHost.run(`${WINDOW_TYPES}\n"$([TiggoTop]::Busy())"`, { key: 'top-busy', timeout: 8000 });
-  return /^true$/i.test(stdout || '') ? true : /^false$/i.test(stdout || '') ? false : null;
+  const ask = '[TiggoTop]::State()';
+  // The type stays loaded in the open PowerShell, so later questions are one short line
+  const { stdout } = await psHost.run(windowTypesReady ? ask : `${WINDOW_TYPES}\n${ask}`, { key: 'top-state', timeout: 8000 });
+  const state = String(stdout || '').trim();
+  windowTypesReady = ['game', 'full', 'free'].includes(state);
+  return windowTypesReady ? state : null;
 }
 
 module.exports = {
-  isTopBusy,
+  getTopState,
   getVolume, setVolume, setMuted, parseVolume,
   getAlbumArt, seekMedia, toDataUrl, parseAppleData,
   listApps, launchApp, takeScreenshot, openSystemDictation

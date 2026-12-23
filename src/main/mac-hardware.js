@@ -19,6 +19,25 @@ function topBusy() {
     });
   } catch (e) { return false; }
 }
+// The app in front says it is a game (or comes from Steam) and one of its windows covers the whole screen
+function inGame() {
+  try {
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+    const url = front.bundleURL;
+    if (url.isNil()) return false;
+    const kind = ObjC.unwrap($.NSBundle.bundleWithURL(url).objectForInfoDictionaryKey('LSApplicationCategoryType')) || '';
+    if (!/games/.test(kind) && !/\\/steamapps\\//.test(ObjC.unwrap(url.path))) return false;
+    const pid = Number(front.processIdentifier);
+    const screen = $.CGDisplayBounds($.CGMainDisplayID()).size;
+    const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0)));
+    return list.some((w) => {
+      const b = w.kCGWindowBounds;
+      // A Mac with a camera notch keeps the game just below it
+      return w.kCGWindowOwnerPID === pid && b.X >= -2 && b.X < 8 && b.Y >= -2 && b.Y < 45 &&
+        b.Width >= screen.width - 2 && b.Y + b.Height >= screen.height - 2;
+    });
+  } catch (e) { return false; }
+}
 function busy(type) {
   try {
     const list = $.AVCaptureDevice.devicesWithMediaType(type);
@@ -28,14 +47,16 @@ function busy(type) {
 }
 const out = $.NSFileHandle.fileHandleWithStandardOutput;
 while (true) {
+  const game = inGame();
   const line = JSON.stringify({
     caps: (Number($.NSEvent.modifierFlags) & 65536) !== 0,
     cam: busy($('vide')),
     mic: busy($('soun')),
-    full: topBusy()
+    full: game || topBusy(),
+    game
   }) + '\\n';
   out.writeData($(line).dataUsingEncoding($.NSUTF8StringEncoding));
-  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1.2));
+  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(game ? 3 : 1.2));
 }
 `;
 
@@ -49,7 +70,7 @@ function parsePmset(text) {
 function parseLine(line) {
   try {
     const p = JSON.parse(line);
-    return { camActive: Boolean(p.cam), micActive: Boolean(p.mic), capsLock: Boolean(p.caps), topBusy: Boolean(p.full) };
+    return { camActive: Boolean(p.cam), micActive: Boolean(p.mic), capsLock: Boolean(p.caps), topState: p.game ? 'game' : p.full ? 'full' : 'free' };
   } catch {
     return null;
   }

@@ -201,7 +201,9 @@ function testParsers() {
 
   assert.deepStrictEqual(parsePmset("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t85%; charging; 0:40 remaining"), { hasBattery: true, charging: true, batteryPct: 85 });
   assert.strictEqual(parsePmset("Now drawing from 'AC Power'\n").hasBattery, false);
-  assert.deepStrictEqual(parseLine('{"caps":true,"cam":false,"mic":true,"full":true}'), { camActive: false, micActive: true, capsLock: true, topBusy: true });
+  assert.deepStrictEqual(parseLine('{"caps":true,"cam":false,"mic":true,"full":true}'), { camActive: false, micActive: true, capsLock: true, topState: 'full' });
+  assert.strictEqual(parseLine('{"full":true,"game":true}').topState, 'game');
+  assert.strictEqual(parseLine('{"full":false,"game":false}').topState, 'free');
   assert.strictEqual(parseLine('lixo'), null);
 
   assert.deepStrictEqual(parseVolume('45|False'), { level: 45, muted: false });

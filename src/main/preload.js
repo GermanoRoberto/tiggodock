@@ -116,6 +116,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
       'hardware:status',
       'system:micro-alert',
       'notif:new',
+      'game:state',
       'notif:seed',
       'notif:access',
       'island:mode',

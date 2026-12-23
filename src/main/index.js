@@ -59,7 +59,10 @@ const ISLAND_SIZE = {
 const HIT_MARGIN = 4;
 let pillSize = 'normal'; // 'rest' (only the clock) | 'normal' | 'wide'
 let topBusy = false; // a maximized or full-screen window sits under the notch
-let topBusyTimer = null;
+let topStateTimer = null;
+let gameRunning = false; // a full-screen game is in front
+let gaming = false; // ...and Tiggo is hidden because of it
+let heldAlerts = 0;
 let leftSince = 0;
 let hoverArmed = true; // after closing, the mouse has to leave before it can open again
 let openedByHover = false;
@@ -162,9 +165,45 @@ function setTopBusy(busy) {
   if (!busy && islandMode === 'peek') setIslandMode('compact', 'desktop');
 }
 
+function setTopState(state) {
+  if (!state) return;
+  gameRunning = state === 'game';
+  setTopBusy(state !== 'free');
+  updateGaming();
+}
+
 async function watchTopWindow() {
-  setTopBusy(await systemControl.isTopBusy().catch(() => null));
-  topBusyTimer = setTimeout(watchTopWindow, 900);
+  setTopState(await systemControl.getTopState().catch(() => null));
+  // While a game runs, the only question is whether it ended: ask less often
+  topStateTimer = setTimeout(watchTopWindow, gameRunning ? 3000 : 900);
+}
+
+/** During a full-screen game Tiggo leaves the screen, gives its shortcuts back and keeps the alerts for later. */
+function updateGaming() {
+  const next = gameRunning && store.getAll().hideInGames !== false;
+  if (next === gaming || !mainWindow || mainWindow.isDestroyed()) return;
+  if (next) {
+    if (isExpanded || islandMode === 'sign') setIslandMode('compact', 'game');
+    gaming = true;
+    heldAlerts = 0;
+    clearTimeout(hideDelayTimer);
+    hideDelayTimer = null;
+    globalShortcut.unregisterAll();
+    sendToIsland('game:state', { gaming: true });
+    mainWindow.hide();
+    return;
+  }
+  gaming = false;
+  registerShortcuts();
+  mainWindow.setBounds(getWindowBounds()); // the game may have changed the resolution
+  sendToIsland('game:state', { gaming: false, held: heldAlerts });
+  if (pendingAgentIds.size > 0 && store.getAll().autoExpandOnAgent) {
+    setIslandMode('expanded', 'auto');
+    expandedForAgent = true;
+  } else {
+    if (heldAlerts > 0 || pendingAgentIds.size > 0) wakeForAlert(6000, 'game');
+    setIslandMode('compact', 'game');
+  }
 }
 
 /**
@@ -179,7 +218,17 @@ function wantsMouse(over) {
   return store.getAll().openMode === 'click';
 }
 
+/** The person called Tiggo from the tray: they are not in the game any more, even if the check has not seen it yet. */
+function leaveGame() {
+  gameRunning = false;
+  updateGaming();
+}
+
 function setIslandMode(mode, reason = 'manual') {
+  if (gaming) {
+    if (reason === 'display') mainWindow.setBounds(getWindowBounds());
+    return;
+  }
   const next = ['peek', 'compact', 'sign', 'expanded'].includes(mode) ? mode : 'compact';
   const wasExpanded = isExpanded;
   islandMode = next;
@@ -195,9 +244,9 @@ function setIslandMode(mode, reason = 'manual') {
   if (reason === 'display') mainWindow.setBounds(getWindowBounds());
   if (next === 'expanded') {
     setMouseInteractive(true);
-    if (reason === 'hover-open') {
-      // Passing the mouse must not steal the keyboard from whatever is being typed
-      openedByHover = true;
+    if (reason === 'hover-open' || reason === 'auto') {
+      // Must not steal the keyboard from whatever is being typed or played
+      openedByHover = reason === 'hover-open';
       mainWindow.showInactive();
     } else {
       openedByHover = false;
@@ -211,10 +260,10 @@ function setIslandMode(mode, reason = 'manual') {
   mainWindow.webContents.send('island:mode', { mode: next, reason });
 }
 
-function setWindowExpanded(expanded) {
+function setWindowExpanded(expanded, reason = 'expand') {
   if (expanded) {
     clearTimeout(hideDelayTimer);
-    setIslandMode('expanded', 'expand');
+    setIslandMode('expanded', reason);
   } else {
     setIslandMode('compact', 'collapse');
   }
@@ -340,6 +389,7 @@ function rebuildTrayMenu() {
       label: 'Mostrar / Expandir Tiggo',
       click: () => {
         if (mainWindow) {
+          leaveGame();
           mainWindow.show();
           setWindowExpanded(true);
           mainWindow.webContents.send('shortcut:toggle', { expanded: true });
@@ -418,6 +468,7 @@ function createTray() {
   rebuildTrayMenu();
   tray.on('click', () => {
     if (!mainWindow) return;
+    leaveGame();
     if (mainWindow.isVisible()) {
       setWindowExpanded(!isExpanded);
       mainWindow.webContents.send('shortcut:toggle', { expanded: isExpanded });
@@ -442,7 +493,8 @@ function pushNotification(item, isLive = true) {
   recentNotifications = [item, ...recentNotifications.filter((x) => x.id !== item.id)].slice(0, 30);
 
   if (isLive && mainWindow && !mainWindow.isDestroyed()) {
-    const quiet = isQuiet(st);
+    const quiet = isQuiet(st) || gaming;
+    if (gaming && !isQuiet(st)) heldAlerts += 1;
     if (!quiet) wakeForAlert(notifMs(st) + 300, 'notif');
     mainWindow.webContents.send('notif:new', { ...item, quiet });
   }
@@ -503,7 +555,12 @@ async function pollWindowsNotifications() {
 function startNotificationWatcher() {
   if (!['win32', 'darwin'].includes(process.platform)) return;
   pollWindowsNotifications();
-  notifTimer = setInterval(pollWindowsNotifications, 3000);
+  let lastPoll = 0;
+  notifTimer = setInterval(() => {
+    if (gaming && Date.now() - lastPoll < 15000) return;
+    lastPoll = Date.now();
+    pollWindowsNotifications();
+  }, 3000);
 }
 
 function registerIpc() {
@@ -933,7 +990,7 @@ function wireLanEvents() {
     pendingAgentIds.add(reqObj.id);
     if (store.getAll().autoExpandOnAgent) {
       if (islandMode !== 'expanded') expandedForAgent = true;
-      setWindowExpanded(true);
+      setWindowExpanded(true, gameRunning ? 'auto' : 'expand');
     } else {
       // Always leave the peek bar so the request is visible
       wakeForAlert(8000, 'agent');
@@ -949,7 +1006,10 @@ function wireLanEvents() {
   });
   lanBridge.on('peers-updated', (snapshot) => send('lan:peers-updated', snapshot));
   lanBridge.on('file-received', (info) => {
-    setWindowExpanded(true);
+    if (gaming) heldAlerts += 1;
+    // Opening the file screen would take the keyboard from the game
+    if (gameRunning) wakeForAlert(5000, 'file');
+    else setWindowExpanded(true);
     send('lan:file-received', info);
   });
   lanBridge.on('remote-clipboard', (msg) => {
@@ -962,6 +1022,7 @@ function wireLanEvents() {
     send('lan:remote-clipboard', msg);
   });
   lanBridge.on('remote-wave', (msg) => {
+    if (gaming) heldAlerts += 1;
     wakeForAlert(4500, 'wave');
     send('lan:remote-wave', msg);
   });
@@ -978,7 +1039,9 @@ if (!gotInstanceLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) setWindowExpanded(true);
+    if (!mainWindow) return;
+    leaveGame();
+    setWindowExpanded(true);
   });
 }
 
@@ -1010,7 +1073,12 @@ app.whenReady().then(async () => {
   startHoverSensor();
   startUpdater();
 
-  // Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Mac)
+  registerShortcuts();
+  screen.on('display-metrics-changed', () => setIslandMode(islandMode, 'display'));
+});
+
+// Global shortcuts (cross-platform: Ctrl+Shift+Space on Win, Cmd+Shift+Space on Mac)
+function registerShortcuts() {
   globalShortcut.register('CommandOrControl+Shift+Space', () => {
     if (!mainWindow) return;
     mainWindow.show();
@@ -1024,9 +1092,7 @@ app.whenReady().then(async () => {
     setWindowExpanded(!isExpanded);
     mainWindow.webContents.send('shortcut:toggle', { expanded: isExpanded, focusCommand: isExpanded });
   });
-
-  screen.on('display-metrics-changed', () => setIslandMode(islandMode, 'display'));
-});
+}
 
 // Same model as Nuvra Dock: a new release installs itself, then Tiggo opens again
 function startUpdater() {
@@ -1037,7 +1103,7 @@ function startUpdater() {
     packaged: app.isPackaged,
     isEnabled: () => store.getAll().autoUpdate !== false,
     // never in the middle of something: island open or an agent waiting for an answer
-    isBusy: () => islandMode === 'expanded' || islandMode === 'sign' || pendingAgentIds.size > 0,
+    isBusy: () => gameRunning || islandMode === 'expanded' || islandMode === 'sign' || pendingAgentIds.size > 0,
     onStatus: (status) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:status', status);
     },
@@ -1088,7 +1154,7 @@ function followHover(over, rested, st) {
 function startHoverSensor() {
   if (process.platform !== 'darwin') watchTopWindow(); // the Mac answer comes with its hardware status
   hoverTimer = setInterval(() => {
-    if (!mainWindow || mainWindow.isDestroyed() || !store) return;
+    if (gaming || !mainWindow || mainWindow.isDestroyed() || !store) return;
     // Transparent window: only the island itself takes clicks, the rest passes through
     const overIsland = cursorOverIsland();
     // Expanded too: a short panel must not leave a dead (click-blocking) area below it
@@ -1182,6 +1248,7 @@ function sendMicroAlert(title, sub = '', kind = 'sys', holdMs = 2600) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const st = store ? store.getAll() : {};
   if (st.hardwareIndicators === false) return;
+  if (gaming) return; // Caps Lock and the like are old news once the game ends
   wakeForAlert(holdMs, kind);
   mainWindow.webContents.send('system:micro-alert', { title, sub, kind });
 }
@@ -1193,7 +1260,7 @@ function onHardwareStatus(next) {
 }
 
 async function pollHardwareStatus() {
-  if (process.platform !== 'win32' || hardwarePolling || !store) return;
+  if (process.platform !== 'win32' || hardwarePolling || gaming || !store) return;
   if (store.getAll().hardwareIndicators === false) return;
   hardwarePolling = true;
   let next;
@@ -1240,7 +1307,7 @@ function handleHardwareChange(prev, next) {
 function startHardwareWatcher() {
   if (process.platform === 'darwin') {
     macHardware = new MacHardware((status) => {
-      setTopBusy(status.topBusy);
+      setTopState(status.topState);
       if (store.getAll().hardwareIndicators !== false) onHardwareStatus(status);
     });
     macHardware.start();
@@ -1272,7 +1339,7 @@ app.on('will-quit', () => {
   if (notifTimer) clearInterval(notifTimer);
   if (clipboardTimer) clearInterval(clipboardTimer);
   if (hardwareTimer) clearInterval(hardwareTimer);
-  clearTimeout(topBusyTimer);
+  clearTimeout(topStateTimer);
   if (hoverTimer) clearInterval(hoverTimer);
   if (hideDelayTimer) clearTimeout(hideDelayTimer);
   if (agendaTimer) clearInterval(agendaTimer);
