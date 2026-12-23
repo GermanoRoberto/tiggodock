@@ -115,6 +115,13 @@ function playNotifChime() {
   } catch {}
 }
 
+// Windows and macOS have a setting for less motion. Tiggo follows it, unless the person wants it animated anyway.
+const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function applyMotion() {
+  island.classList.toggle('still', lessMotion.matches && appState.motion !== 'always');
+}
+lessMotion.addEventListener('change', applyMotion);
+
 function applyCoat(coat) {
   const valid = ['white', 'snow', 'calico', 'tortie', 'orange', 'black', 'gray'].includes(coat) ? coat : 'white';
   island.dataset.coat = valid;
@@ -1411,6 +1418,7 @@ async function init() {
   appState = await api.getState();
   focusTotal = focusSeconds = (appState.focusMinutes || 25) * 60;
   applyCoat(appState.tiggoCoat || 'white');
+  applyMotion();
   document.getElementById('chk-autohide').checked = appState.autoHide !== false;
   document.getElementById('chk-autostart').checked = appState.launchAtLogin !== false;
   document.getElementById('chk-notif-mirror').checked = appState.mirrorNotificationsLan !== false;
