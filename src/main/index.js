@@ -54,6 +54,7 @@ const ISLAND_SIZE = {
   compactRest: { width: 188, height: 36 },
   compactWide: { width: 420, height: 36 },
   sign: { width: 360, height: 152 },
+  hello: { width: 320, height: 74 },
   expanded: { width: 540, height: 400 }
 };
 const HIT_MARGIN = 4;
@@ -72,7 +73,7 @@ let tray = null;
 let store = null;
 let lanBridge = null;
 let isExpanded = false;
-let islandMode = 'compact'; // 'peek' | 'compact' | 'sign' | 'expanded'
+let islandMode = 'compact'; // 'peek' | 'compact' | 'hello' | 'sign' | 'expanded'
 let isPinned = false;
 let notifTimer = null;
 let clipboardTimer = null;
@@ -166,6 +167,7 @@ function setTopBusy(busy) {
 }
 
 let unreadTopStates = 0;
+let topStateKnown = !['win32', 'darwin'].includes(process.platform);
 function setTopState(state) {
   if (!state) {
     // Never stay hidden just because the check stopped answering
@@ -173,6 +175,7 @@ function setTopState(state) {
     state = 'free';
   }
   unreadTopStates = 0;
+  topStateKnown = true;
   gameRunning = state === 'game';
   setTopBusy(state !== 'free');
   updateGaming();
@@ -189,7 +192,7 @@ function updateGaming() {
   const next = gameRunning && store.getAll().hideInGames !== false;
   if (next === gaming || !mainWindow || mainWindow.isDestroyed()) return;
   if (next) {
-    if (isExpanded || islandMode === 'sign') setIslandMode('compact', 'game');
+    if (['expanded', 'sign', 'hello'].includes(islandMode)) setIslandMode('compact', 'game');
     gaming = true;
     heldAlerts = 0;
     clearTimeout(hideDelayTimer);
@@ -235,7 +238,7 @@ function setIslandMode(mode, reason = 'manual') {
     if (reason === 'display') mainWindow.setBounds(getWindowBounds());
     return;
   }
-  const next = ['peek', 'compact', 'sign', 'expanded'].includes(mode) ? mode : 'compact';
+  const next = ['peek', 'compact', 'hello', 'sign', 'expanded'].includes(mode) ? mode : 'compact';
   const wasExpanded = isExpanded;
   islandMode = next;
   isExpanded = next === 'expanded';
@@ -903,7 +906,27 @@ async function runCommand(text) {
   }
 }
 
+const HELLO_MS = 4600;
+let helloDone = false;
+/** The cat says hello once per start: not after an update, not over a game, never opening the panel. */
+async function sayHello() {
+  if (helloDone) return;
+  helloDone = true;
+  const { sayHello: enabled, lastVersion } = store.getAll();
+  const updated = Boolean(lastVersion) && lastVersion !== app.getVersion();
+  store.update({ lastVersion: app.getVersion() });
+  if (updated || enabled === false) return;
+  // Until the first look at the window in front, there is no telling whether it is a game
+  for (let i = 0; i < 40 && !topStateKnown; i++) await new Promise((r) => setTimeout(r, 200));
+  if (!topStateKnown || gameRunning || !['compact', 'peek'].includes(islandMode) || pendingAgentIds.size > 0) return;
+  setIslandMode('hello', 'hello');
+  setTimeout(() => {
+    if (islandMode === 'hello') setIslandMode('compact', 'hello');
+  }, HELLO_MS);
+}
+
 function registerDailyIpc() {
+  ipcMain.handle('island:hello', () => sayHello());
   ipcMain.handle('command:run', (_e, text) => runCommand(String(text || '')));
   ipcMain.handle('command:preview', (_e, text) => calc(String(text || '')));
   ipcMain.handle('command:dictate', () => systemControl.openSystemDictation());

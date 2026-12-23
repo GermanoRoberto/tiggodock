@@ -116,7 +116,7 @@ function playNotifChime() {
 }
 
 function applyCoat(coat) {
-  const valid = ['white', 'orange', 'black', 'gray'].includes(coat) ? coat : 'white';
+  const valid = ['white', 'snow', 'calico', 'tortie', 'orange', 'black', 'gray'].includes(coat) ? coat : 'white';
   island.dataset.coat = valid;
   document.querySelectorAll('.coat-dot').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.coat === valid);
@@ -1383,6 +1383,8 @@ api.onEvent('island:mode', ({ mode, reason }) => {
   island.classList.toggle('peek', mode === 'peek');
   island.classList.toggle('collapsed', mode === 'compact');
   island.classList.toggle('sign-mode', mode === 'sign');
+  island.classList.toggle('hello-mode', mode === 'hello');
+  if (mode === 'hello') writeHello();
   if (expanded && reason === 'hover-open') jumpToWaiting();
   onIslandMode(mode);
   if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0 && appState.openMode === 'click') {

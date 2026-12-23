@@ -94,15 +94,31 @@ function onIslandMode(mode) {
 }
 
 // The sign's cat and the one that peeks out are the same drawing as the pill's cat (same coat, same moods)
-for (const id of ['sign-cat', 'rest-cat']) {
+for (const id of ['sign-cat', 'rest-cat', 'hello-cat']) {
   const cat = document.querySelector('.tiggo-svg').cloneNode(true);
   cat.querySelectorAll('g[id]').forEach((n) => n.removeAttribute('id'));
   // Its own face mask: the pill's one stops working while the pill is hidden
   cat.querySelector('clipPath').id = `${id}-face`;
-  cat.querySelector('.tiggo-frajola').setAttribute('clip-path', `url(#${id}-face)`);
+  cat.querySelectorAll('[clip-path]').forEach((n) => n.setAttribute('clip-path', `url(#${id}-face)`));
   cat.removeAttribute('width');
   cat.removeAttribute('height');
   $id(id).append(cat);
+}
+
+/** "Bom dia, Ana": the letters land one after the other. */
+function writeHello() {
+  const hour = new Date().getHours();
+  const name = String(appState.helloName || '').trim();
+  const text = `${hour >= 5 && hour < 12 ? 'Bom dia' : hour >= 12 && hour < 18 ? 'Boa tarde' : 'Boa noite'}${name ? `, ${name}` : '!'}`;
+  const node = $id('hello-text');
+  node.setAttribute('aria-label', text);
+  node.classList.toggle('long', text.length > 17);
+  node.replaceChildren(...[...text].map((ch, i) => {
+    const letter = el('span', '', ch);
+    letter.style.animationDelay = `${350 + i * 45}ms`;
+    return letter;
+  }));
+  setMood('happy');
 }
 
 api.onEvent('reminder:due', (item) => {
@@ -636,6 +652,9 @@ document.querySelectorAll('[data-setting]').forEach((chk) =>
 $id('sel-open-mode').addEventListener('change', async (e) => {
   appState = await api.updateState({ openMode: e.target.value });
 });
+$id('inp-hello-name').addEventListener('change', async (e) => {
+  appState = await api.updateState({ helloName: e.target.value.trim().slice(0, 14) });
+});
 $id('sel-notif-duration').addEventListener('change', async (e) => {
   appState = await api.updateState({ notifDuration: e.target.value });
 });
@@ -685,6 +704,7 @@ async function initDaily() {
   });
   $id('sel-notif-duration').value = appState.notifDuration || 'normal';
   $id('sel-open-mode').value = appState.openMode || 'hover';
+  $id('inp-hello-name').value = appState.helloName || '';
   renderQuiet();
   renderReminders(await api.getReminders());
   renderShelf(await api.getShelf());
@@ -694,6 +714,7 @@ async function initDaily() {
   refreshAgenda().catch(() => {});
   setInterval(() => refreshWeather().catch(() => {}), 15 * 60000);
   setInterval(() => refreshAgenda().catch(() => {}), 60000);
+  api.sayHello();
 }
 
 init();

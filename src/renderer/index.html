@@ -34,6 +34,23 @@
             <ellipse cx="34.5" cy="11.5" rx="6.2" ry="5.4" />
             <circle cx="33.5" cy="27.5" r="4.5" />
           </g>
+          <!-- Calico: white with an orange and a black side -->
+          <g class="tiggo-calico" clip-path="url(#tiggo-face-clip)" aria-hidden="true">
+            <path class="ginger" d="M2 5 L18.5 5 Q19.5 10.5 17.5 14 Q19 20.5 12.5 22.5 Q7 23.5 2 20 Z" />
+            <path class="dark" d="M23 5 L38 5 L38 17.5 Q33 17 30.5 13.8 Q25 14 23 5 Z" />
+            <ellipse class="ginger" cx="33" cy="29" rx="6" ry="4.4" />
+            <ellipse class="dark" cx="7" cy="30.5" rx="4.6" ry="3.4" />
+          </g>
+          <!-- Tortoiseshell: black mottled with yellow and orange, no white -->
+          <g class="tiggo-tortie" clip-path="url(#tiggo-face-clip)" aria-hidden="true">
+            <path class="ginger" d="M20 5 Q18.6 9 20.4 12.4 Q21 16.5 19.6 20 Q22.6 17.4 22.4 13.4 Q26 13.6 28 11.4 Q31.5 11.6 33 8 L30 5 Z" />
+            <path class="amber" d="M4 11 Q8 9.4 10.6 12 Q9.4 14 6.8 14.2 Q5.6 17 2 16 Z" />
+            <path class="ginger" d="M2 22.5 Q6.4 21.4 8 24.4 Q11.6 24.6 12 28 Q9.6 30.4 6 29 Q3.6 28.6 2 26 Z" />
+            <path class="amber" d="M31 22.6 Q34.6 21 38 23 L38 28 Q34.6 28.8 33 26.4 Q30.6 25.4 31 22.6 Z" />
+            <path class="amber" d="M17 26.6 Q20.4 24.6 23.6 26.8 Q25.4 28.6 23.6 31.4 L18.6 31.4 Q16.2 29 17 26.6 Z" />
+            <circle class="ginger" cx="28.4" cy="28.6" r="1.5" />
+            <circle class="amber" cx="13.4" cy="9.4" r="1.6" />
+          </g>
           <!-- Subtle tabby forehead stripes (visible in orange/gray coats) -->
           <g class="tiggo-stripes" aria-hidden="true">
             <rect x="18.7" y="7.2" width="2.6" height="4.8" rx="1.2" />
@@ -95,6 +112,12 @@
         <div id="sign-text" class="sign-text"></div>
         <div id="sign-actions" class="btn-row"></div>
       </div>
+    </div>
+
+    <!-- Start-up hello: the cat waves -->
+    <div class="hello" role="status">
+      <div class="hello-pet" aria-hidden="true"><div id="hello-cat"></div><span class="hello-paw"></span></div>
+      <div id="hello-text" class="hello-text"></div>
     </div>
 
     <!-- Expanded Workspace -->
@@ -336,6 +359,9 @@
             <span>Pelagem</span>
             <div class="coat-picker" id="coat-picker">
               <button class="coat-dot active" data-coat="white" title="Frajola"></button>
+              <button class="coat-dot" data-coat="snow" title="Branco"></button>
+              <button class="coat-dot" data-coat="calico" title="Tricolor"></button>
+              <button class="coat-dot" data-coat="tortie" title="Escaminha"></button>
               <button class="coat-dot" data-coat="orange" title="Laranja"></button>
               <button class="coat-dot" data-coat="black" title="Preto"></button>
               <button class="coat-dot" data-coat="gray" title="Cinza"></button>
@@ -387,6 +413,8 @@
           <div class="row"><label for="sel-open-mode">Abrir o notch</label><select id="sel-open-mode" class="input select"><option value="hover">Ao parar o mouse em cima</option><option value="click">Só com clique</option><option value="shortcut">Só com o atalho</option></select></div>
           <label class="row"><span>Encolher quando houver uma janela cheia</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
           <label class="row"><span>Sumir durante jogos em tela cheia</span><input type="checkbox" class="switch" data-setting="hideInGames" checked /></label>
+          <label class="row"><span>Dar um oi ao iniciar</span><input type="checkbox" class="switch" data-setting="sayHello" checked /></label>
+          <div class="row"><label for="inp-hello-name">Seu nome no oi</label><input id="inp-hello-name" class="input hello-name" maxlength="14" autocomplete="off" placeholder="Opcional" /></div>
           <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
           <label class="row"><span>Atualizar sozinho quando sair versão nova</span><input type="checkbox" class="switch" id="chk-auto-update" checked /></label>
           <div class="row"><span id="update-text" class="muted">Versão --</span><button id="btn-update-check" class="btn ghost sm">Procurar</button></div>
