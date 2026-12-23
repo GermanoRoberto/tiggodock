@@ -101,7 +101,9 @@ try {
   if ($props.Thumbnail) {
     [Windows.Storage.Streams.IRandomAccessStreamWithContentType,Windows.Storage.Streams,ContentType=WindowsRuntime] | Out-Null
     $ras = TiggoAwait ($props.Thumbnail.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
-    $net = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($ras)
+    # PowerShell sees $ras as a bare COM object and finds no overload for it, so call the method by reflection
+    [Windows.Storage.Streams.IInputStream,Windows.Storage.Streams,ContentType=WindowsRuntime] | Out-Null
+    $net = [System.IO.WindowsRuntimeStreamExtensions].GetMethod('AsStreamForRead', [Type[]]@([Windows.Storage.Streams.IInputStream])).Invoke($null, @($ras))
     $ms = New-Object System.IO.MemoryStream
     $net.CopyTo($ms)
     [Convert]::ToBase64String($ms.ToArray())
