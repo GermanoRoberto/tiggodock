@@ -22,7 +22,7 @@ const toastEl = document.getElementById('toast');
 
 let expanded = false;
 let pinned = false;
-let activeTab = 'notifs';
+let activeTab = 'home';
 let appState = {};
 let pendingPermissions = [];
 let tabBeforeAgent = null; // tab to go back to once agent requests are answered
@@ -35,7 +35,7 @@ let activeMicroBanner = null;
 let microBannerTimer = null;
 let activeGreeting = null;
 let greetingTimer = null;
-const TAB_ORDER = ['home', 'agents', 'notifs', 'media', 'tools', 'settings'];
+const TAB_ORDER = ['home', 'day', 'agents', 'notifs', 'media', 'tools', 'settings'];
 let lastWheelSwitch = 0;
 
 const TIGGO_GREETINGS = [
@@ -63,8 +63,12 @@ let currentMedia = null;
 
 // Focus & Water timers
 let focusSeconds = 25 * 60;
+let focusTotal = 25 * 60;
+let focusKind = 'foco'; // 'foco' | 'pausa'
+let focusEndsAt = 0;
 let focusRunning = false;
 let focusInterval = null;
+let stopwatchStart = 0;
 let waterInterval = null;
 
 // Voice recognition
@@ -86,7 +90,7 @@ function showToast(msg, duration = 3200) {
 // Gentle synthesized chime via Web Audio API (zero external audio files)
 let chimeCtx = null;
 function playNotifChime() {
-  if (appState.notifSound === false) return;
+  if (appState.notifSound === false || isQuiet()) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -185,10 +189,12 @@ function switchTab(requested) {
 
 // Home and music only hold a few cards: shrink the open island to fit them
 const FULL_HEIGHT = 430;
-const FIT_TABS = new Set(['home', 'media']);
+const TALL_HEIGHT = 560; // these can hold more cards
+const FIT_TABS = new Set(['home', 'day', 'media', 'tools']);
 let fittedHeight = null;
 function fitIslandHeight() {
   let height = FULL_HEIGHT;
+  const limit = ['home', 'day', 'tools'].includes(activeTab) ? TALL_HEIGHT : FULL_HEIGHT;
   const panel = document.getElementById(`panel-${activeTab}`);
   if (panel && FIT_TABS.has(activeTab)) {
     const items = [...panel.children].filter((el) => el.offsetParent !== null);
@@ -201,7 +207,7 @@ function fitIslandHeight() {
         return y;
       };
       const bottom = Math.max(...items.map(bottomIn));
-      height = Math.min(FULL_HEIGHT, Math.ceil(44 + bottom + 14));
+      height = Math.min(limit, Math.ceil(44 + bottom + 14));
     }
   }
   if (height === fittedHeight) return;
@@ -224,6 +230,7 @@ function applyHomeCards() {
   if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('span-2');
   document.getElementById('home-empty').classList.toggle('hidden', visible.length > 0);
   document.querySelector('#panel-home .grid').classList.toggle('hidden', visible.length === 0);
+  applyHomeExtras();
   document.querySelectorAll('[data-home-toggle]').forEach((chk) => {
     chk.checked = appState[chk.dataset.homeToggle] !== false;
   });
@@ -285,8 +292,9 @@ function refreshPillContent() {
     setMood('happy');
     const icon = notifIcon(activeNotifBanner.category);
     const nTitle = activeNotifBanner.title && activeNotifBanner.title !== activeNotifBanner.app ? ` • ${activeNotifBanner.title}` : '';
-    pillTitle.textContent = `${icon} ${activeNotifBanner.app}${nTitle}`;
-    pillSub.textContent = activeNotifBanner.body || 'Nova notificação';
+    const hide = appState.notifHideContent === true;
+    pillTitle.textContent = `${icon} ${activeNotifBanner.app}${hide ? '' : nTitle}`;
+    pillSub.textContent = (!hide && activeNotifBanner.body) || 'Nova notificação';
     eqBars.classList.add('hidden');
     return;
   }
@@ -318,7 +326,15 @@ function refreshPillContent() {
   if (focusRunning) {
     setMood('focus');
     pillTitle.textContent = formatTime(focusSeconds);
-    pillSub.textContent = 'foco';
+    pillSub.textContent = focusKind;
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (stopwatchStart) {
+    setMood('focus');
+    pillTitle.textContent = formatTime(Math.floor((Date.now() - stopwatchStart) / 1000));
+    pillSub.textContent = 'cronômetro';
     eqBars.classList.add('hidden');
     return;
   }
@@ -502,6 +518,11 @@ function renderNotifications() {
       `;
       card.querySelector('.notif-title').textContent = n.title || '';
       card.querySelector('.notif-body').textContent = n.body || '';
+      if (appState.notifHideContent === true) {
+        card.classList.add('masked');
+        card.title = 'Clique para ver';
+        card.addEventListener('click', () => card.classList.remove('masked'));
+      }
       card.querySelector('button').addEventListener('click', async () => {
         appState = await api.toggleMuteApp(n.app);
         notifications = notifications.filter((x) => x.app !== n.app);
@@ -642,6 +663,7 @@ async function pollMedia() {
       artistEl.textContent = 'Spotify, YouTube ou Apple Music';
     }
     renderPlayButtons(Boolean(info && info.title && info.isPlaying));
+    onMediaInfo(info);
     refreshPillSummary();
   } catch {}
 }
@@ -664,7 +686,8 @@ document.getElementById('btn-media-next').addEventListener('click', () => api.me
 // --- TAB 3: FOCUS & WATER ---
 function renderFocusAndWater() {
   document.getElementById('focus-timer').textContent = formatTime(focusSeconds);
-  const total = (appState.focusMinutes || 25) * 60;
+  const total = focusTotal;
+  document.getElementById('focus-label').textContent = focusKind === 'pausa' ? 'Pausa' : 'Foco';
   const ring = document.getElementById('focus-ring');
   if (ring) ring.style.strokeDashoffset = String(169.6 * (1 - focusSeconds / total));
   const dots = document.getElementById('water-dots');
@@ -685,38 +708,67 @@ function renderFocusAndWater() {
   document.getElementById('inp-water-min').value = String(appState.waterIntervalMin || 45);
 }
 
-document.getElementById('btn-focus-toggle').addEventListener('click', () => {
-  if (focusRunning) {
-    clearInterval(focusInterval);
-    focusRunning = false;
-  } else {
-    focusRunning = true;
-    focusInterval = setInterval(() => {
-      focusSeconds -= 1;
-      if (focusSeconds <= 0) {
-        clearInterval(focusInterval);
-        focusRunning = false;
-        focusSeconds = (appState.focusMinutes || 25) * 60;
-        setExpanded(true);
-        switchTab('focus');
-        setMood('happy', 3000);
-        showToast('Ciclo de foco concluído! Faça uma pausa rápida.');
-      }
-      renderFocusAndWater();
-      refreshPillSummary();
-    }, 1000);
+// Counts against the clock, so a sleeping computer doesn't stretch the timer
+function startFocus(kind = focusKind, minutes = null) {
+  clearInterval(focusInterval);
+  if (minutes || kind !== focusKind) {
+    focusKind = kind;
+    focusTotal = (minutes || (kind === 'pausa' ? appState.breakMinutes || 5 : appState.focusMinutes || 25)) * 60;
+    focusSeconds = focusTotal;
   }
+  focusEndsAt = Date.now() + focusSeconds * 1000;
+  focusRunning = true;
+  focusInterval = setInterval(() => {
+    focusSeconds = Math.max(0, Math.round((focusEndsAt - Date.now()) / 1000));
+    if (focusSeconds === 0) finishFocus();
+    renderFocusAndWater();
+    refreshPillSummary();
+  }, 1000);
   renderFocusAndWater();
   refreshPillSummary();
-});
+}
 
-document.getElementById('btn-focus-reset').addEventListener('click', () => {
+function resetFocus() {
   clearInterval(focusInterval);
   focusRunning = false;
-  focusSeconds = (appState.focusMinutes || 25) * 60;
+  focusKind = 'foco';
+  focusTotal = focusSeconds = (appState.focusMinutes || 25) * 60;
+  renderFocusAndWater();
+  refreshPillSummary();
+}
+
+function finishFocus() {
+  const ended = focusKind;
+  resetFocus();
+  playNotifChime();
+  if (ended === 'foco') {
+    showSign({
+      text: 'Hora da pausa!',
+      mood: 'happy',
+      actions: [{ label: `Pausa de ${appState.breakMinutes || 5} min`, primary: true, run: () => startFocus('pausa') }, { label: 'Agora não' }]
+    });
+  } else {
+    showSign({ text: 'Pausa encerrada. Bora voltar?', mood: 'happy', actions: [{ label: 'Voltar ao foco', primary: true, run: () => startFocus('foco') }, { label: 'Agora não' }] });
+  }
+}
+
+document.getElementById('btn-focus-toggle').addEventListener('click', () => {
+  if (!focusRunning) {
+    startFocus();
+    return;
+  }
+  clearInterval(focusInterval);
+  focusRunning = false;
   renderFocusAndWater();
   refreshPillSummary();
 });
+document.getElementById('btn-focus-reset').addEventListener('click', resetFocus);
+
+async function drinkWater() {
+  appState = await api.incrementWater(1);
+  renderFocusAndWater();
+  setMood('water', 1600);
+}
 
 document.getElementById('btn-water-add').addEventListener('click', async () => {
   appState = await api.incrementWater(1);
@@ -734,17 +786,15 @@ function setupWaterReminder() {
   clearInterval(waterInterval);
   if (appState.waterEnabled === false) return;
   const mins = Math.max(5, Number(appState.waterIntervalMin || 45));
-  // Just a message in the pill; the island only opens if you click it
   waterInterval = setInterval(() => {
-    activeGreeting = { title: '💧 Hora de beber água', sub: `${appState.waterToday || 0} de ${appState.waterGoal || 8} copos` };
-    clearTimeout(greetingTimer);
-    greetingTimer = setTimeout(() => {
-      activeGreeting = null;
-      refreshPillSummary();
-    }, 8000);
-    api.wakeIsland();
-    refreshPillSummary();
-    setMood('water', 8000);
+    if (isQuiet()) return;
+    showSign({
+      key: 'water',
+      text: `Hora de beber água (${appState.waterToday || 0} de ${appState.waterGoal || 8})`,
+      mood: 'water',
+      ttl: 40000,
+      actions: [{ label: 'Bebi', primary: true, run: drinkWater }, { label: 'Depois' }]
+    });
   }, mins * 60 * 1000);
 }
 
@@ -940,6 +990,7 @@ function handleDroppedFile(file) {
   } else {
     lanRow.classList.add('hidden');
   }
+  fitIslandHeight();
 }
 
 async function renderFileHistory(latestPath = null) {
@@ -967,6 +1018,7 @@ async function renderFileHistory(latestPath = null) {
 let dragCounter = 0;
 window.addEventListener('dragenter', (e) => {
   e.preventDefault();
+  if (draggingFromShelf) return;
   dragCounter++;
   island.classList.add('drag-active');
   document.getElementById('dropzone').classList.add('over');
@@ -988,9 +1040,11 @@ window.addEventListener('drop', (e) => {
   dragCounter = 0;
   island.classList.remove('drag-active');
   document.getElementById('dropzone').classList.remove('over');
+  if (draggingFromShelf) return; // dropped back on Tiggo: nothing to do
   switchTab('files');
-  const file = e.dataTransfer?.files?.[0];
-  if (file) handleDroppedFile(file);
+  const files = [...(e.dataTransfer?.files || [])];
+  if (files.length) addFilesToShelf(files);
+  if (files.length === 1) handleDroppedFile(files[0]);
 });
 
 // --- TAB 6: LAN SYNC (WINDOWS <-> MAC) ---
@@ -1185,13 +1239,17 @@ api.onEvent('notif:new', (item) => {
   if (!expanded || activeTab !== 'notifs') {
     unreadNotifs += 1;
   }
+  if (item.quiet) {
+    renderNotifications();
+    return;
+  }
   activeNotifBanner = item;
   playNotifChime();
   clearTimeout(notifBannerTimer);
   notifBannerTimer = setTimeout(() => {
     activeNotifBanner = null;
     refreshPillSummary();
-  }, 6500);
+  }, NOTIF_MS[appState.notifDuration] || NOTIF_MS.normal);
   renderNotifications();
 });
 
@@ -1199,6 +1257,8 @@ api.onEvent('island:mode', ({ mode, reason }) => {
   expanded = mode === 'expanded';
   island.classList.toggle('peek', mode === 'peek');
   island.classList.toggle('collapsed', mode === 'compact');
+  island.classList.toggle('sign-mode', mode === 'sign');
+  onIslandMode(mode);
   if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0) {
     triggerRandomGreeting();
   }
@@ -1208,7 +1268,8 @@ api.onEvent('island:mode', ({ mode, reason }) => {
   }
 });
 
-api.onEvent('shortcut:toggle', ({ expanded: next }) => {
+api.onEvent('shortcut:toggle', ({ expanded: next, focusCommand }) => {
+  if (focusCommand) focusCommandBox();
   expanded = Boolean(next);
   island.classList.toggle('collapsed', !expanded);
   if (expanded && activeTab === 'notifs') {
@@ -1220,7 +1281,7 @@ api.onEvent('shortcut:toggle', ({ expanded: next }) => {
 // --- Bootstrap ---
 async function init() {
   appState = await api.getState();
-  focusSeconds = (appState.focusMinutes || 25) * 60;
+  focusTotal = focusSeconds = (appState.focusMinutes || 25) * 60;
   applyCoat(appState.tiggoCoat || 'white');
   document.getElementById('chk-autohide').checked = appState.autoHide !== false;
   document.getElementById('chk-autostart').checked = appState.launchAtLogin !== false;
@@ -1242,11 +1303,11 @@ async function init() {
   renderFileHistory();
   renderLanPeers();
   setupWaterReminder();
+  await initDaily();
   applyHomeCards();
   document.getElementById('chk-auto-update').checked = appState.autoUpdate !== false;
   renderUpdate(await api.getUpdateStatus());
   pollMedia();
   setInterval(pollMedia, 5000);
 }
-
-init();
+// init() is called at the end of daily.js, once both files are loaded

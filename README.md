@@ -1,6 +1,6 @@
-# Tiggo 🐱
+# Tiggo Notch 🐱
 
-Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Windows 10/11** e **macOS (Intel x64 & Apple Silicon)**, com sincronização em rede local (LAN) entre as duas máquinas.
+Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Intel x64 & Apple Silicon)**, com sincronização em rede local (LAN) entre as duas máquinas.
 
 <p align="center">
   <img src="docs/screenshots/ilha-compacta.png" width="460" alt="Ilha compacta no topo da tela">
@@ -12,7 +12,10 @@ Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Wi
 </p>
 <p align="center">
   <img src="docs/screenshots/ferramentas.png" width="49%" alt="Ditado e conversor de arquivos">
-  <img src="docs/screenshots/ajustes.png" width="49%" alt="Ajustes e LAN">
+  <img src="docs/screenshots/meu-dia.png" width="49%" alt="Clima, agenda e lembretes">
+</p>
+<p align="center">
+  <img src="docs/screenshots/gato-plaquinha.png" width="49%" alt="Gato segurando a plaquinha de lembrete">
 </p>
 
 > **Créditos e Referência:** O **Tiggo** é inspirado e referencia oficialmente o **[Coucou](https://github.com/Louis-CFM/coucou)** (criado por Louis Raillé, licença MIT), expandindo o conceito com utilitários gratuitos para o dia a dia e ponte LAN nativa entre Windows e Mac.
@@ -26,8 +29,14 @@ Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Wi
 | **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 4 pelagens (**Branquinho**, **Laranjinha/Tigrado**, **Pretinho**, **Cinza**) e som sutil opcional. |
 | **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
 | **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
-| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player compacto: anterior, tocar/pausar (mostra o estado real) e próxima. |
+| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. |
 | **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
+| **🪧 Gato com plaquinha** | O gato aparece segurando o lembrete (água, pausa ou o que você pedir, como `tirar o bolo em 20 min`), com botão para adiar. |
+| **⌨️ Caixa de comandos** | Na tela inicial: abre programas, liga timer, faz conta (`1.200 + 15%`), muda volume e cria lembrete, sem IA. |
+| **🌤️ Meu dia** | Clima da sua cidade e compromissos de hoje e amanhã por link iCal (Google, Outlook, Apple), com aviso 10 minutos antes. |
+| **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
+| **🗂️ Prateleira & Print** | Guarda arquivos na ilha para usar depois e tira print da tela. |
+| **✨ Pergunta à IA (opcional)** | Use a sua chave do Claude, OpenAI ou Gemini. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
 | **🏠 Tela inicial** | Escolha em Ajustes quais cards aparecem (Música, Foco, Água, Agentes); a ilha encolhe para caber só o que está ligado. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |
@@ -126,6 +135,11 @@ Gere o `SHA256SUMS` com todos os instaladores na pasta `dist` (os do Mac e do Wi
 ```bash
 npm test
 ```
+
+## 🙏 Componentes
+
+- Clima: [Open-Meteo](https://open-meteo.com/) (dados CC BY 4.0).
+- Agenda: [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0).
 
 ## 📄 Licença
 

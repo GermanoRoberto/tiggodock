@@ -13,7 +13,9 @@ const {
   clipboard,
   shell,
   dialog,
-  powerMonitor
+  powerMonitor,
+  safeStorage,
+  systemPreferences
 } = require('electron');
 
 const { LocalStore } = require('./store');
@@ -32,16 +34,25 @@ const {
 const { readMacNotifications } = require('./mac-notifications');
 const { convertDataFile, saveBase64ConvertedFile } = require('./converter');
 const { Updater } = require('./updater');
+const { parseCommand, calc, matchApp, describeDuration, strip } = require('./commands');
+const { searchCity, getWeather } = require('./weather');
+const { Agenda, normalizeUrl, calendarName, download } = require('./agenda');
+const { Reminders } = require('./reminders');
+const { Shelf } = require('./shelf');
+const { Ai } = require('./ai');
+const { MacHardware } = require('./mac-hardware');
+const systemControl = require('./system-control');
 
 // The window never changes size: it is a transparent canvas at the top of the screen
 // and the island morphs inside it with CSS. Clicks outside the island pass through
 // (setIgnoreMouseEvents), so no Win32 window region or resize is needed anymore.
-const WINDOW_SIZE = { width: 520, height: 470 };
+const WINDOW_SIZE = { width: 520, height: 590 };
 // Island sizes in CSS px; must match styles.css (.island, .collapsed, .peek)
 const ISLAND_SIZE = {
   peek: { width: 120, height: 6 },
   compact: { width: 232, height: 36 },
   compactWide: { width: 420, height: 36 },
+  sign: { width: 360, height: 152 },
   expanded: { width: 480, height: 430 }
 };
 const HIT_MARGIN = 4;
@@ -52,7 +63,7 @@ let tray = null;
 let store = null;
 let lanBridge = null;
 let isExpanded = false;
-let islandMode = 'compact'; // 'peek' | 'compact' | 'expanded'
+let islandMode = 'compact'; // 'peek' | 'compact' | 'sign' | 'expanded'
 let isPinned = false;
 let notifTimer = null;
 let clipboardTimer = null;
@@ -71,6 +82,13 @@ let notifPolling = false;
 let mouseInteractive = null;
 const pendingAgentIds = new Set(); // local + LAN requests still waiting for a decision
 let updater = null;
+let reminders = null;
+let shelf = null;
+let agenda = null;
+let ai = null;
+let macHardware = null;
+let agendaTimer = null;
+const alertedEvents = new Set();
 let expandedForAgent = false; // island was opened by an agent request: close it again once answered
 const HOOK_TOKEN_FILE = path.join(os.homedir(), '.tiggo', 'hook-token');
 
@@ -128,7 +146,7 @@ function cursorOverIsland() {
 }
 
 function setIslandMode(mode, reason = 'manual') {
-  const next = ['peek', 'compact', 'expanded'].includes(mode) ? mode : 'compact';
+  const next = ['peek', 'compact', 'sign', 'expanded'].includes(mode) ? mode : 'compact';
   islandMode = next;
   isExpanded = next === 'expanded';
   if (!isExpanded) expandedForAgent = false;
@@ -236,6 +254,7 @@ function createWindow() {
     }
   });
 
+  mainWindow.webContents.once('did-finish-load', () => setTimeout(() => reminders && reminders.start(), 1500));
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
@@ -354,6 +373,13 @@ function createTray() {
   });
 }
 
+/** Quiet mode: alerts are kept in the list, but nothing pops up or plays a sound. */
+function isQuiet(st = store.getAll()) {
+  return st.quietUntil === -1 || Number(st.quietUntil) > Date.now();
+}
+const NOTIF_MS = { short: 3000, normal: 6500, long: 12000 };
+const notifMs = (st) => NOTIF_MS[st.notifDuration] || NOTIF_MS.normal;
+
 function pushNotification(item, isLive = true) {
   const st = store.getAll();
   const muted = Array.isArray(st.mutedApps) ? st.mutedApps : [];
@@ -362,8 +388,9 @@ function pushNotification(item, isLive = true) {
   recentNotifications = [item, ...recentNotifications.filter((x) => x.id !== item.id)].slice(0, 30);
 
   if (isLive && mainWindow && !mainWindow.isDestroyed()) {
-    wakeForAlert(6800, 'notif');
-    mainWindow.webContents.send('notif:new', item);
+    const quiet = isQuiet(st);
+    if (!quiet) wakeForAlert(notifMs(st) + 300, 'notif');
+    mainWindow.webContents.send('notif:new', { ...item, quiet });
   }
   if (isLive && !item.remote && st.mirrorNotificationsLan && lanBridge) {
     lanBridge.sendNotificationToPeers(item);
@@ -638,6 +665,209 @@ function registerIpc() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Commands, reminders, weather, agenda, shelf, screenshots and AI
+// ---------------------------------------------------------------------------
+function sendToIsland(channel, data) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data);
+}
+
+function setupDaily() {
+  reminders = new Reminders(store, (item) => {
+    sendToIsland('reminder:due', item);
+    sendToIsland('reminders:updated', reminders.list());
+  });
+  shelf = new Shelf(store);
+  agenda = new Agenda(() => store.getAll().agendas || []);
+  ai = new Ai({ dir: app.getPath('userData'), safeStorage, store });
+  // Tell 10 minutes before an appointment
+  agendaTimer = setInterval(async () => {
+    const st = store.getAll();
+    if (st.agendaAlert === false || !(st.agendas || []).length) return;
+    const { events } = await agenda.upcoming();
+    const now = Date.now();
+    for (const ev of events) {
+      const key = `${ev.start}|${ev.title}`;
+      if (ev.allDay || alertedEvents.has(key) || ev.start <= now || ev.start - now > 10 * 60000) continue;
+      alertedEvents.add(key);
+      sendToIsland('agenda:soon', { ...ev, minutes: Math.max(1, Math.round((ev.start - now) / 60000)) });
+    }
+  }, 30000);
+}
+
+const FOLDERS = {
+  downloads: 'downloads', documentos: 'documents', imagens: 'pictures', fotos: 'pictures', musicas: 'music',
+  videos: 'videos', 'area de trabalho': 'desktop', desktop: 'desktop'
+};
+
+async function captureScreen() {
+  if (!['win32', 'darwin'].includes(process.platform)) return { ok: false, error: 'Print disponível no Windows e no Mac.' };
+  if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('screen') === 'denied') {
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+    return { ok: false, error: 'Libere o Tiggo em Gravação de Tela e tente de novo.' };
+  }
+  setIslandMode('compact', 'screenshot');
+  try {
+    const file = await systemControl.takeScreenshot({
+      dir: path.join(app.getPath('pictures'), 'Tiggo'),
+      clipboard,
+      openExternal: (url) => shell.openExternal(url)
+    });
+    if (!file) return { ok: false, cancelled: true };
+    if (process.platform === 'darwin') clipboard.writeImage(nativeImage.createFromPath(file));
+    shelf.add(file);
+    wakeForAlert(5000, 'screenshot');
+    sendToIsland('shelf:updated', { items: shelf.list(), shot: path.basename(file) });
+    return { ok: true, path: file };
+  } catch (err) {
+    return { ok: false, error: `Não consegui tirar o print: ${err.message}` };
+  }
+}
+
+const clock = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function whenText(at) {
+  const day = new Date(at).toDateString();
+  if (day === new Date().toDateString()) return `às ${clock(at)}`;
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const date = new Date(at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  return day === tomorrow.toDateString() ? `amanhã às ${clock(at)}` : `em ${date} às ${clock(at)}`;
+}
+
+/** Runs what the person typed. The window handles the kinds that live there (focus, water, tabs). */
+async function runCommand(text) {
+  const cmd = parseCommand(text);
+  switch (cmd.type) {
+    case 'volume': {
+      const current = cmd.delta ? await systemControl.getVolume() : null;
+      if (cmd.delta && !current) return { type: 'error', message: 'Não consegui mudar o volume.' };
+      const vol = await systemControl.setVolume(cmd.delta ? current.level + cmd.delta : cmd.level);
+      return vol ? { type: 'done', message: `Volume em ${vol.level}%`, volume: vol } : { type: 'error', message: 'Não consegui mudar o volume.' };
+    }
+    case 'mute': {
+      const vol = await systemControl.setMuted(cmd.on);
+      return vol ? { type: 'done', message: vol.muted ? 'Som desligado' : 'Som ligado', volume: vol } : { type: 'error', message: 'Não consegui mudar o som.' };
+    }
+    case 'media':
+      await sendMediaKey(cmd.action);
+      return { type: 'done', message: { playpause: 'Tocar / pausar', next: 'Próxima música', prev: 'Música anterior' }[cmd.action] };
+    case 'reminder': {
+      const item = reminders.add(cmd);
+      sendToIsland('reminders:updated', reminders.list());
+      return { type: 'done', message: item.timer ? `Timer até as ${clock(item.at)}` : `Lembrete ${item.repeatMs ? `a cada ${describeDuration(item.repeatMs)}` : whenText(item.at)}` };
+    }
+    case 'quiet':
+      store.update({ quietUntil: cmd.until });
+      return { type: 'quiet', until: cmd.until, message: cmd.until === 0 ? 'Silêncio desligado' : cmd.until === -1 ? 'Silêncio ligado' : `Silêncio até ${whenText(cmd.until).replace(/^às /, 'as ')}` };
+    case 'screenshot':
+      captureScreen().then((r) => r.error && sendToIsland('toast', r.error));
+      return { type: 'done', message: '' };
+    case 'open-url':
+      await shell.openExternal(cmd.url);
+      return { type: 'done', message: `Abrindo ${cmd.url.replace(/^https?:\/\//, '')}`, close: true };
+    case 'open-app': {
+      const folder = FOLDERS[strip(cmd.name).replace(/^pasta (?:de )?/, '')];
+      if (folder) {
+        await shell.openPath(app.getPath(folder));
+        return { type: 'done', message: `Abrindo ${cmd.name}`, close: true };
+      }
+      const hit = matchApp(cmd.name, await systemControl.listApps());
+      if (!hit) return { type: 'error', message: `Não achei "${cmd.name}" neste computador.` };
+      systemControl.launchApp(hit);
+      return { type: 'done', message: `Abrindo ${hit.name}`, close: true };
+    }
+    case 'unknown': {
+      if (!ai.status().ready) return { type: 'error', message: 'Não conheço esse comando. Digite "ajuda", ou ligue a IA em Ajustes para perguntar qualquer coisa.' };
+      const res = await ai.ask(cmd.text);
+      return res.ok ? { type: 'answer', text: res.text, label: res.label } : { type: 'error', message: res.error };
+    }
+    default:
+      return cmd; // calc, help, empty, error, focus, water, stopwatch, weather, agenda
+  }
+}
+
+function registerDailyIpc() {
+  ipcMain.handle('command:run', (_e, text) => runCommand(String(text || '')));
+  ipcMain.handle('command:preview', (_e, text) => calc(String(text || '')));
+  ipcMain.handle('command:dictate', () => systemControl.openSystemDictation());
+
+  ipcMain.handle('island:sign', (_e, show) => {
+    if (show && islandMode !== 'expanded') setIslandMode('sign', 'sign');
+    else if (!show && islandMode === 'sign') setIslandMode('compact', 'sign');
+    return { shown: islandMode === 'sign' };
+  });
+
+  ipcMain.handle('reminders:list', () => reminders.list());
+  ipcMain.handle('reminders:add', (_e, item) => {
+    reminders.add({ text: item?.text, at: Number(item?.at), timer: false });
+    sendToIsland('reminders:updated', reminders.list());
+  });
+  ipcMain.handle('reminders:remove', (_e, id) => {
+    reminders.remove(String(id));
+    return reminders.list();
+  });
+
+  ipcMain.handle('volume:get', () => systemControl.getVolume());
+  ipcMain.handle('volume:set', (_e, level) => systemControl.setVolume(level));
+  ipcMain.handle('volume:mute', (_e, on) => systemControl.setMuted(on));
+  ipcMain.handle('media:art', () => systemControl.getAlbumArt());
+  ipcMain.handle('media:seek', (_e, seconds) => systemControl.seekMedia(seconds));
+
+  ipcMain.handle('weather:search', async (_e, name) => {
+    try { return { ok: true, items: await searchCity(name) }; } catch { return { ok: false, error: 'Sem internet para procurar a cidade.' }; }
+  });
+  ipcMain.handle('weather:set-city', (_e, city) => {
+    const lat = Number(city?.lat);
+    const lon = Number(city?.lon);
+    const ok = city && Number.isFinite(lat) && Number.isFinite(lon);
+    return store.update({ weatherCity: ok ? { name: String(city.name || '').slice(0, 60), lat, lon } : null });
+  });
+  ipcMain.handle('weather:get', () => getWeather(store.getAll().weatherCity));
+
+  ipcMain.handle('agenda:get', (_e, force) => agenda.upcoming(Boolean(force)));
+  ipcMain.handle('agenda:add', async (_e, rawUrl) => {
+    const url = normalizeUrl(rawUrl);
+    if (!url) return { ok: false, error: 'Cole um link que comece com https:// ou webcal://.' };
+    const list = store.getAll().agendas || [];
+    if (list.some((a) => a.url === url)) return { ok: false, error: 'Essa agenda já está na lista.' };
+    if (list.length >= 5) return { ok: false, error: 'O limite é de 5 agendas.' };
+    try {
+      const name = calendarName(await download(url)) || new URL(url).hostname;
+      return { ok: true, state: store.update({ agendas: [...list, { name, url }] }) };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle('agenda:remove', (_e, url) => store.update({ agendas: (store.getAll().agendas || []).filter((a) => a.url !== url) }));
+
+  ipcMain.handle('shelf:list', () => shelf.list());
+  ipcMain.handle('shelf:add', (_e, paths) => shelf.add(paths));
+  ipcMain.handle('shelf:remove', (_e, id) => shelf.remove(String(id)));
+  ipcMain.handle('shelf:clear', () => shelf.clear());
+  ipcMain.handle('shelf:open', async (_e, id) => {
+    const item = shelf.get(String(id));
+    if (item && !item.missing) await shell.openPath(item.path);
+  });
+  ipcMain.handle('shelf:reveal', (_e, id) => {
+    const item = shelf.get(String(id));
+    if (item && !item.missing) shell.showItemInFolder(item.path);
+  });
+  // Drag a file out of the island into any app
+  ipcMain.on('shelf:drag', (e, id) => {
+    const item = shelf.get(String(id));
+    if (!item || item.missing) return;
+    const icon = nativeImage.createFromPath(path.join(__dirname, '..', '..', 'assets', 'icon.png')).resize({ width: 32 });
+    e.sender.startDrag({ file: item.path, icon });
+  });
+  ipcMain.handle('screenshot:take', () => captureScreen());
+
+  ipcMain.handle('ai:status', () => ai.status());
+  ipcMain.handle('ai:set-key', (_e, key) => ai.setKey(key));
+  ipcMain.handle('ai:models', () => ai.models());
+  ipcMain.handle('ai:set-model', (_e, model) => ai.setModel(model));
+  ipcMain.handle('ai:reset', () => ai.reset());
+}
+
 function wireLanEvents() {
   const send = (ch, data) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -713,7 +943,9 @@ app.whenReady().then(async () => {
     }
   }
 
+  setupDaily();
   registerIpc();
+  registerDailyIpc();
   wireLanEvents();
   createWindow();
   createTray();
@@ -736,7 +968,7 @@ app.whenReady().then(async () => {
     if (!mainWindow) return;
     mainWindow.show();
     setWindowExpanded(!isExpanded);
-    mainWindow.webContents.send('shortcut:toggle', { expanded: isExpanded });
+    mainWindow.webContents.send('shortcut:toggle', { expanded: isExpanded, focusCommand: isExpanded });
   });
 
   screen.on('display-metrics-changed', () => setIslandMode(islandMode, 'display'));
@@ -751,7 +983,7 @@ function startUpdater() {
     packaged: app.isPackaged,
     isEnabled: () => store.getAll().autoUpdate !== false,
     // never in the middle of something: island open or an agent waiting for an answer
-    isBusy: () => islandMode === 'expanded' || pendingAgentIds.size > 0,
+    isBusy: () => islandMode === 'expanded' || islandMode === 'sign' || pendingAgentIds.size > 0,
     onStatus: (status) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:status', status);
     },
@@ -867,6 +1099,12 @@ function sendMicroAlert(title, sub = '', kind = 'sys', holdMs = 2600) {
   mainWindow.webContents.send('system:micro-alert', { title, sub, kind });
 }
 
+function onHardwareStatus(next) {
+  const prev = lastHardwareStatus;
+  lastHardwareStatus = next;
+  handleHardwareChange(prev, next);
+}
+
 async function pollHardwareStatus() {
   if (process.platform !== 'win32' || hardwarePolling || !store) return;
   if (store.getAll().hardwareIndicators === false) return;
@@ -877,11 +1115,10 @@ async function pollHardwareStatus() {
   } finally {
     hardwarePolling = false;
   }
-  if (!next) return;
+  if (next) onHardwareStatus(next);
+}
 
-  const prev = lastHardwareStatus;
-  lastHardwareStatus = next;
-
+function handleHardwareChange(prev, next) {
   const changed = !prev ||
     prev.camActive !== next.camActive ||
     prev.camApp !== next.camApp ||
@@ -914,9 +1151,17 @@ async function pollHardwareStatus() {
 }
 
 function startHardwareWatcher() {
-  if (process.platform !== 'win32') return;
-  pollHardwareStatus();
-  hardwareTimer = setInterval(pollHardwareStatus, 1800);
+  if (process.platform === 'darwin') {
+    macHardware = new MacHardware((status) => {
+      if (store.getAll().hardwareIndicators !== false) onHardwareStatus(status);
+    });
+    macHardware.start();
+  } else if (process.platform === 'win32') {
+    pollHardwareStatus();
+    hardwareTimer = setInterval(pollHardwareStatus, 1800);
+  } else {
+    return;
+  }
 
   powerMonitor.on('on-ac', () => {
     const pct = lastHardwareStatus && lastHardwareStatus.batteryPct !== null
@@ -941,6 +1186,9 @@ app.on('will-quit', () => {
   if (hardwareTimer) clearInterval(hardwareTimer);
   if (hoverTimer) clearInterval(hoverTimer);
   if (hideDelayTimer) clearTimeout(hideDelayTimer);
+  if (agendaTimer) clearInterval(agendaTimer);
+  if (reminders) reminders.stop();
+  if (macHardware) macHardware.stop();
   if (lanBridge) lanBridge.stop();
   stopPowerShellHost();
   if (store) store.flush();

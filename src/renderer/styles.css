@@ -95,6 +95,7 @@ html, body {
 .island.peek[data-mood="focus"],
 .island.peek[data-mood="alert"] { background: linear-gradient(90deg, #000 15%, #a3621f 50%, #000 85%); }
 .island.drag-active { box-shadow: 0 0 0 1.5px var(--accent), 0 18px 40px -12px rgba(0, 0, 0, 0.7); }
+.island.peek .sign,
 .island.peek .pill-bar,
 .island.peek .expanded-body,
 .island.peek .glow { opacity: 0; pointer-events: none; }
@@ -162,7 +163,8 @@ html, body {
 /* ---------- Expanded body ---------- */
 .expanded-body {
   position: absolute;
-  inset: 44px 0 0 0;
+  /* fixed width: cards keep their layout (and measured height) while the island is still a pill */
+  top: 44px; bottom: 0; left: 50%; width: 480px; margin-left: -240px;
   padding: 6px 14px 14px;
   display: flex;
   flex-direction: column;
@@ -196,6 +198,7 @@ html, body {
 .ic.fill, .round-btn.solid .ic { fill: currentColor; }
 
 .panel { display: none; flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; flex-direction: column; gap: 8px; padding-right: 2px; }
+.panel > * { flex-shrink: 0; }
 .panel.active { display: flex; animation: panelIn 0.28s var(--ease); }
 @keyframes panelIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .panel::-webkit-scrollbar { width: 4px; }
@@ -390,6 +393,112 @@ html, body {
 
 .muted { font-size: 11.5px; color: var(--muted); }
 .hidden { display: none !important; }
+
+/* ---------- The cat's sign ---------- */
+.sign { position: absolute; inset: 0; opacity: 0; visibility: hidden; transform: translateY(-14px); transition: opacity 0.2s var(--ease), transform 0.4s var(--spring), visibility 0s 0.2s; }
+.island.sign-mode { width: 360px; height: 152px; border-radius: 0 0 26px 26px; }
+.island.sign-mode .pill-bar, .island.sign-mode .expanded-body { opacity: 0; visibility: hidden; pointer-events: none; }
+.island.sign-mode .sign { opacity: 1; visibility: visible; transform: none; transition-delay: 0.08s, 0.08s, 0s; }
+.sign-cat { position: absolute; left: 50%; top: 5px; margin-left: -34px; }
+.sign-cat .tiggo-svg, .island:not(.collapsed) .sign-cat .tiggo-svg { width: 68px; height: 58px; }
+.sign-board {
+  position: absolute; left: 14px; right: 14px; top: 51px; bottom: 13px; padding: 13px 14px 10px;
+  border-radius: 14px; background: #ffe8c9; color: #2a1a06;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px;
+}
+.sign-text { font-size: 14.5px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.sign-board .btn { padding: 5px 12px; background: rgba(42, 26, 6, 0.1); color: #2a1a06; }
+.sign-board .btn.primary { background: #2a1a06; color: #ffe8c9; }
+.sign-paw { position: absolute; z-index: 1; top: 45px; left: 50%; width: 17px; height: 13px; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(42, 26, 6, 0.35); }
+.sign-paw.left { margin-left: -47px; }
+.sign-paw.right { margin-left: 30px; }
+.island[data-coat="orange"] .sign-paw { background: #fb923c; }
+.island[data-coat="black"] .sign-paw { background: #262b36; }
+.island[data-coat="gray"] .sign-paw { background: #cbd5e1; }
+
+/* ---------- Command box ---------- */
+.cmd-box {
+  display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 5px 0 12px;
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 13px; color: var(--muted);
+  transition: border-color 0.18s, box-shadow 0.18s;
+}
+.cmd-box:focus-within { border-color: rgba(255, 169, 77, 0.6); box-shadow: inset 0 0 0 1px rgba(255, 169, 77, 0.35); }
+.cmd-box.busy > .ic { color: var(--accent); animation: privPulse 1s ease-in-out infinite; }
+.cmd-input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 13px; user-select: text; }
+.cmd-input::placeholder, .input::placeholder, .textarea::placeholder { color: var(--muted); }
+.cmd-preview { color: var(--accent); font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.icon-ghost.sm { width: 28px; height: 28px; flex-shrink: 0; }
+.cmd-answer { display: flex; flex-direction: column; gap: 6px; }
+.cmd-answer-head, .day-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; }
+.cmd-answer-text { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 300px; overflow-y: auto; }
+
+/* ---------- Weather + agenda ---------- */
+.home-day { display: flex; gap: 8px; }
+.day-chip {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 12px; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; color: var(--text); font: inherit; cursor: pointer;
+  transition: background 0.18s;
+}
+.day-chip:hover { background: var(--card-2); }
+.day-icon { display: grid; place-items: center; color: var(--accent); }
+.day-icon .ic { width: 22px; height: 22px; }
+.day-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.day-main strong { font-size: 13px; font-weight: 600; }
+.day-main span { font-size: 11px; color: var(--muted); }
+.day-main strong, .day-main span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.day-card { display: flex; flex-direction: column; gap: 8px; }
+.stack.tight { gap: 4px; }
+.stack:empty, .weather-hours:empty, .weather-days:empty { display: none; }
+.weather-now { display: flex; align-items: center; gap: 12px; }
+.weather-now .ic { width: 34px; height: 34px; color: var(--accent); }
+.weather-temp { font-size: 28px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+.weather-hours, .weather-days { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+.weather-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.weather-cell .ic { color: var(--muted); }
+.weather-cell small { font-size: 11px; color: var(--muted); }
+.weather-days { border-top: 1px solid var(--line); padding-top: 8px; }
+.line-item { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 12px; }
+.line-item .when { flex: 0 0 auto; min-width: 42px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
+.line-item .what { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line-item.past { opacity: 0.5; }
+button.line-item { background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; border-radius: 8px; padding: 0 6px; }
+button.line-item:hover { background: rgba(255, 255, 255, 0.06); }
+
+/* ---------- Music: cover, progress, volume ---------- */
+.home-now { display: flex; align-items: center; gap: 9px; margin-top: auto; min-width: 0; }
+.home-now .home-track { margin-top: 0; }
+.art { flex-shrink: 0; object-fit: cover; background: var(--card-2); }
+.art.small { width: 38px; height: 38px; border-radius: 8px; }
+.art.big { width: 132px; height: 132px; border-radius: 12px; }
+.art.empty { display: grid; place-items: center; color: var(--faint); }
+.art.empty .ic { width: 38px; height: 38px; }
+.media-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+.media-line { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.media-line > span { min-width: 30px; }
+.media-line > span:last-child { text-align: right; }
+.media-line .icon-ghost { width: 30px; height: 22px; }
+.icon-ghost.muted-sound .wave { display: none; }
+.range { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 16px; background: none; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--text) var(--fill, 0%), rgba(255, 255, 255, 0.16) var(--fill, 0%)); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--text); }
+
+/* ---------- Shelf, quiet, masked alerts ---------- */
+.shelf-card { display: flex; flex-direction: column; gap: 8px; }
+.shelf-list { display: flex; gap: 6px; overflow-x: auto; }
+.shelf-list::-webkit-scrollbar { height: 4px; }
+.shelf-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
+.shelf-item { position: relative; flex: 0 0 104px; padding: 9px; border-radius: 11px; background: var(--card-2); cursor: grab; display: flex; flex-direction: column; gap: 2px; }
+.shelf-item strong { font-size: 11.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 14px; }
+.shelf-item span { font-size: 11px; color: var(--muted); }
+.shelf-item.missing { opacity: 0.45; cursor: default; }
+.shelf-item .x { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; }
+.shelf-item .x:hover { background: rgba(255, 255, 255, 0.12); color: var(--text); }
+.ic.quiet-dot { width: 13px; height: 13px; color: var(--accent); fill: currentColor; }
+.btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.notif-card.masked { cursor: pointer; }
+.notif-card.masked .notif-title, .notif-card.masked .notif-body { filter: blur(6px); }
+.input.grow { flex: 1; min-width: 0; }
+.select.model { max-width: 230px; }
 
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition-duration: 0.01ms !important; }

@@ -44,6 +44,19 @@ function defaultState() {
     clipboardPreview: true,
     hardwareIndicators: true,
     autoUpdate: true,
+    homeCommand: true,
+    homeWeather: true,
+    homeAgenda: true,
+    notifHideContent: false,
+    notifDuration: 'normal',
+    quietUntil: 0, // 0 = off, -1 = until turned off, else a timestamp
+    agendaAlert: true,
+    aiProvider: 'claude',
+    aiModels: {},
+    weatherCity: null,
+    agendas: [],
+    reminders: [],
+    shelf: [],
     clipboardHistory: []
   };
 }
@@ -55,7 +68,9 @@ const RENDERER_KEYS = new Set([
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
   'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
   'homeMedia', 'homeFocus', 'homeWater', 'homeAgents',
-  'clipboardPreview', 'hardwareIndicators', 'autoUpdate'
+  'clipboardPreview', 'hardwareIndicators', 'autoUpdate',
+  'homeCommand', 'homeWeather', 'homeAgenda', 'notifHideContent', 'notifDuration', 'quietUntil',
+  'agendaAlert', 'aiProvider'
 ]);
 
 function pickRendererKeys(partial) {
