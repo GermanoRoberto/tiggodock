@@ -1,0 +1,261 @@
+const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { calc, parseCommand, parseDuration, matchApp } = require('../src/main/commands');
+const { parseForecast } = require('../src/main/weather');
+const { eventsBetween, normalizeUrl, calendarName } = require('../src/main/agenda');
+const { Reminders } = require('../src/main/reminders');
+const { Shelf } = require('../src/main/shelf');
+const { Ai } = require('../src/main/ai');
+const { LocalStore } = require('../src/main/store');
+const { parsePmset, parseLine } = require('../src/main/mac-hardware');
+const { parseVolume, toDataUrl, parseAppleData } = require('../src/main/system-control');
+const { parseProgress } = require('../src/main/os-adapter');
+const { readWindowsNotifications } = require('../src/main/win-notifications');
+
+const HOUR = 3600000;
+const MIN = 60000;
+
+function testCalc() {
+  const eq = (text, value) => assert.strictEqual(calc(text)?.value, value, text);
+  eq('350*3', 1050);
+  eq('350 x 3 =', 1050);
+  eq('2+3*4', 14);
+  eq('(80-12)/4', 17);
+  eq('1.200 + 15%', 1380);
+  eq('200-10%', 180);
+  eq('10% * 50', 5);
+  eq('1.234,5 + 0,5', 1235);
+  eq('0,1+0,2', 0.3);
+  eq('2^3^2', 512);
+  eq('-2^2', -4);
+  eq('R$ 10,50 * 2', 21);
+  assert.strictEqual(calc('350*3').text, '1.050');
+  ['', '42', 'abc', '2+', '(2+3', '1/0', '15/12 reunião', 'process.exit()', '2 3'].forEach((t) => assert.strictEqual(calc(t), null, t));
+}
+
+function testCommands() {
+  const now = new Date(2026, 11, 22, 20, 0, 0);
+  const p = (t) => parseCommand(t, now);
+  const has = (t, expected) => {
+    const r = p(t);
+    Object.entries(expected).forEach(([k, v]) => assert.deepStrictEqual(r[k], v, `${t} -> ${JSON.stringify(r)}`));
+  };
+  has('volume 40', { type: 'volume', level: 40 });
+  has('Volume 400', { type: 'volume', level: 100 });
+  has('aumentar o volume', { type: 'volume', delta: 10 });
+  has('mudo', { type: 'mute', on: true });
+  has('Próxima música', { type: 'media', action: 'next' });
+  has('foco 40', { type: 'focus', minutes: 40 });
+  has('foco', { type: 'focus', minutes: null });
+  has('bebi água', { type: 'water' });
+  has('timer 10 minutos', { type: 'reminder', at: now.getTime() + 10 * MIN, timer: true });
+  has('timer de 1h30', { type: 'reminder', at: now.getTime() + 90 * MIN });
+  has('timer 90', { type: 'reminder', at: now.getTime() + 90 * MIN });
+  has('lembrar tirar o bolo em 20 min', { type: 'reminder', text: 'tirar o bolo', at: now.getTime() + 20 * MIN });
+  has('me lembre de ligar pra Conceição às 21:30', { type: 'reminder', text: 'ligar pra Conceição', at: new Date(2026, 11, 22, 21, 30).getTime() });
+  has('lembrar reunião às 9', { type: 'reminder', text: 'reunião', at: new Date(2026, 11, 23, 9).getTime() });
+  has('lembrar amanhã às 9h dentista', { type: 'reminder', text: 'dentista', at: new Date(2026, 11, 23, 9).getTime() });
+  has('lembrar alongar a cada 2 horas', { type: 'reminder', text: 'alongar', repeatMs: 2 * HOUR });
+  has('lembrar café hoje às 8', { type: 'error' });
+  has('lembrar comprar pão', { type: 'error' });
+  has('lembrar em 5 min', { type: 'error' });
+  has('silêncio', { type: 'quiet', until: -1 });
+  has('silêncio 1 hora', { type: 'quiet', until: now.getTime() + HOUR });
+  has('parar silêncio', { type: 'quiet', until: 0 });
+  has('print', { type: 'screenshot' });
+  has('abrir o Spotify', { type: 'open-app', name: 'Spotify' });
+  has('abrir youtube.com', { type: 'open-url', url: 'https://youtube.com' });
+  has('abrir file:///etc/passwd', { type: 'open-app' });
+  has('qual a capital da Austrália?', { type: 'unknown' });
+  has('tempo de cozimento do arroz', { type: 'unknown' });
+  assert.strictEqual(parseDuration('2 horas e 15 min'), 135 * MIN);
+  assert.strictEqual(parseDuration('uma hora e meia'), 90 * MIN);
+  assert.strictEqual(parseDuration('banana'), null);
+
+  const apps = [{ name: 'Word Viewer' }, { name: 'Word' }, { name: 'Google Chrome' }, { name: 'Calculadora' }, { name: 'Música' }];
+  assert.strictEqual(matchApp('word', apps).name, 'Word');
+  assert.strictEqual(matchApp('chrome', apps).name, 'Google Chrome');
+  assert.strictEqual(matchApp('musica', apps).name, 'Música');
+  assert.strictEqual(matchApp('photoshop', apps), null);
+}
+
+function testAgenda() {
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Trabalho',
+    'BEGIN:VTIMEZONE', 'TZID:America/Fortaleza', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:-0300', 'TZOFFSETTO:-0300', 'END:STANDARD', 'END:VTIMEZONE',
+    'BEGIN:VEVENT', 'UID:1', 'SUMMARY:Reunião', 'DTSTART;TZID=America/Fortaleza:20261222T143000', 'DTEND;TZID=America/Fortaleza:20261222T153000', 'END:VEVENT',
+    // Daily since 2024, skipped once and moved once
+    'BEGIN:VEVENT', 'UID:2', 'SUMMARY:Daily', 'DTSTART:20240101T120000Z', 'DTEND:20240101T121500Z', 'RRULE:FREQ=DAILY', 'EXDATE:20261223T120000Z', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:2', 'RECURRENCE-ID:20261222T120000Z', 'SUMMARY:Daily (mais tarde)', 'DTSTART:20261222T180000Z', 'DTEND:20261222T181500Z', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:3', 'SUMMARY:Feriado', 'DTSTART;VALUE=DATE:20261222', 'DTEND;VALUE=DATE:20261223', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:4', 'SUMMARY:Cancelado', 'STATUS:CANCELLED', 'DTSTART:20261222T130000Z', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:5', 'SUMMARY:Mês passado', 'DTSTART:20261122T130000Z', 'DTEND:20261122T140000Z', 'END:VEVENT',
+    'END:VCALENDAR'
+  ].join('\r\n');
+  const events = eventsBetween(ics, new Date('2026-12-22T03:00:00Z'), new Date('2026-12-24T03:00:00Z'));
+  const byTitle = Object.fromEntries(events.map((e) => [e.title, e]));
+  assert.deepStrictEqual(Object.keys(byTitle).sort(), ['Daily (mais tarde)', 'Feriado', 'Reunião']);
+  assert.strictEqual(new Date(byTitle['Reunião'].start).toISOString(), '2026-12-22T17:30:00.000Z');
+  assert.strictEqual(new Date(byTitle['Daily (mais tarde)'].start).toISOString(), '2026-12-22T18:00:00.000Z');
+  assert.strictEqual(byTitle.Feriado.allDay, true);
+  assert.strictEqual(calendarName(ics), 'Trabalho');
+  assert.strictEqual(normalizeUrl('webcal://x.com/a.ics'), 'https://x.com/a.ics');
+  assert.strictEqual(normalizeUrl('file:///etc/passwd'), null);
+  assert.strictEqual(normalizeUrl('http://x.com/a.ics'), null);
+}
+
+function testReminders(dir) {
+  const store = new LocalStore(path.join(dir, 'rem'));
+  const fired = [];
+  const r = new Reminders(store, (item) => fired.push(item));
+  const t0 = 1000000000000;
+  r.add({ text: 'uma vez', at: t0 + MIN });
+  r.add({ text: 'repete', at: t0 + MIN, repeatMs: 10 * MIN });
+  assert.strictEqual(r.add({ text: '  ', at: t0 }), null);
+  r.tick(t0);
+  assert.strictEqual(fired.length, 0);
+  r.tick(t0 + 35 * MIN); // asleep through 4 repeats: one notice each
+  assert.deepStrictEqual(fired.map((f) => f.text).sort(), ['repete', 'uma vez']);
+  assert.strictEqual(fired[0].late, true);
+  assert.strictEqual(r.list().length, 1);
+  assert.strictEqual(r.list()[0].at, t0 + 41 * MIN);
+  r.remove(r.list()[0].id);
+  assert.strictEqual(r.list().length, 0);
+}
+
+function testShelf(dir) {
+  const store = new LocalStore(path.join(dir, 'shelf'));
+  const file = path.join(dir, 'nota.txt');
+  fs.writeFileSync(file, 'oi');
+  const shelf = new Shelf(store);
+  assert.strictEqual(shelf.add([file, file, 'relativo.txt', path.join(dir, 'nada.txt')]).length, 1);
+  shelf.add(file);
+  assert.strictEqual(shelf.list().filter((i) => i.path === file).length, 1, 'same file appears once');
+  fs.unlinkSync(file);
+  assert.strictEqual(shelf.list()[0].missing, true);
+  assert.strictEqual(shelf.clear().length, 0);
+}
+
+async function testAi(dir) {
+  const store = new LocalStore(path.join(dir, 'ai'));
+  const safeStorage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from([...s].reverse().join('')),
+    decryptString: (b) => [...b.toString()].reverse().join('')
+  };
+  const calls = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, opt = {}) => {
+    calls.push({ url, ...opt, body: opt.body && JSON.parse(opt.body) });
+    const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
+    const key = opt.headers['x-api-key'] || opt.headers.authorization || opt.headers['x-goog-api-key'];
+    if (/errada/.test(key)) return json(401, { error: { message: 'invalid x-api-key' } });
+    if (url.includes('anthropic.com/v1/models')) return json(200, { data: [{ id: 'claude-sonnet-5-6' }, { id: 'claude-opus-5-6' }] });
+    if (url.includes('anthropic.com/v1/messages')) return json(200, { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: 'Camberra.' }] });
+    if (url.includes('openai.com/v1/models')) return json(200, { data: [{ id: 'gpt-9', created: 9 }, { id: 'gpt-9-mini', created: 9 }, { id: 'gpt-9-audio', created: 10 }, { id: 'whisper', created: 1 }] });
+    if (url.includes('openai.com')) return json(200, { choices: [{ message: { content: 'Oi' } }] });
+    if (url.includes(':generateContent')) return json(200, { candidates: [{ content: { parts: [{ text: 'Olá' }] } }] });
+    return json(200, { models: [{ name: 'models/gemini-flash-latest', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embedding', supportedGenerationMethods: ['embedContent'] }] });
+  };
+  try {
+    const ai = new Ai({ dir, safeStorage, store });
+    assert.strictEqual((await ai.ask('oi')).ok, false, 'no key, no call');
+    assert.strictEqual(calls.length, 0);
+    assert.strictEqual((await ai.setKey('errada')).ok, false);
+    assert.strictEqual(ai.status().ready, false, 'a refused key is not saved');
+    const saved = await ai.setKey('segredo-123');
+    assert.strictEqual(saved.model, 'claude-opus-5-6');
+    assert(!JSON.stringify(saved).includes('segredo'), 'key never goes back to the window');
+    assert(!fs.readFileSync(path.join(dir, 'ai-keys.json'), 'utf8').includes('segredo'), 'key is not stored in clear');
+    assert(!JSON.stringify(store.getAll()).includes('segredo'));
+    assert.deepStrictEqual(await ai.ask('capital da Austrália?'), { ok: true, text: 'Camberra.', label: 'Claude' });
+    await ai.ask('e do Brasil?');
+    assert.strictEqual(calls[calls.length - 1].body.messages.length, 3, 'follow-up carries the conversation');
+    ai.reset();
+
+    store.update({ aiProvider: 'openai' });
+    assert.strictEqual((await ai.setKey('k')).model, 'gpt-9-mini');
+    assert.strictEqual((await ai.ask('oi')).text, 'Oi');
+    store.update({ aiProvider: 'gemini' });
+    assert.strictEqual((await ai.setKey('k')).model, 'gemini-flash-latest');
+    assert.strictEqual((await ai.ask('oi')).text, 'Olá');
+    await ai.setKey('');
+    assert.strictEqual(ai.status().ready, false);
+  } finally {
+    global.fetch = realFetch;
+  }
+}
+
+function testParsers() {
+  const w = parseForecast({
+    current: { time: '2026-12-22T20:15', temperature_2m: 27.6, apparent_temperature: 30.1, weather_code: 2 },
+    hourly: { time: ['2026-12-22T20:00', '2026-12-22T21:00', '2026-12-22T22:00'], temperature_2m: [28, 27, 26], weather_code: [2, 61, 0], precipitation_probability: [0, 60, 5] },
+    daily: { time: ['2026-12-22'], temperature_2m_min: [24.4], temperature_2m_max: [31.2], weather_code: [61], precipitation_probability_max: [70] }
+  }, { name: 'Fortaleza' });
+  assert.strictEqual(w.temp, 28);
+  assert.strictEqual(w.text, 'Parcialmente nublado');
+  assert.strictEqual(w.hours[0].time, '21:00');
+  assert.deepStrictEqual([w.days[0].min, w.days[0].max, w.days[0].icon], [24, 31, 'rain']);
+
+  assert.deepStrictEqual(parsePmset("Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t85%; charging; 0:40 remaining"), { hasBattery: true, charging: true, batteryPct: 85 });
+  assert.strictEqual(parsePmset("Now drawing from 'AC Power'\n").hasBattery, false);
+  assert.deepStrictEqual(parseLine('{"caps":true,"cam":false,"mic":true,"full":true}'), { camActive: false, micActive: true, capsLock: true, topState: 'full' });
+  assert.strictEqual(parseLine('{"full":true,"game":true}').topState, 'game');
+  assert.strictEqual(parseLine('{"full":false,"game":false}').topState, 'free');
+  assert.strictEqual(parseLine('lixo'), null);
+
+  assert.deepStrictEqual(parseVolume('45|False'), { level: 45, muted: false });
+  assert.deepStrictEqual(parseVolume('100|true'), { level: 100, muted: true });
+  assert.strictEqual(parseVolume('missing value|false'), null);
+  assert.deepStrictEqual(parseProgress('12,5', '200,25'), { position: 12.5, duration: 200.25 });
+  assert.deepStrictEqual(parseProgress(10, 0), { position: null, duration: null });
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(200)]);
+  assert(toDataUrl(jpeg).startsWith('data:image/jpeg;base64,'));
+  assert.strictEqual(toDataUrl(Buffer.alloc(200)), null);
+  assert.strictEqual(parseAppleData(`«data tdta${jpeg.toString('hex').toUpperCase()}»`).length, jpeg.length);
+}
+
+async function testWindowsNotifications(dir) {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = require('node:sqlite')); } catch { return console.log('- Windows notifications skipped (this Node has no SQLite)'); }
+  const file = path.join(dir, 'wpn.db');
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE NotificationHandler (RecordId INTEGER, PrimaryId TEXT); CREATE TABLE Notification (Id INTEGER, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER)');
+  db.exec("INSERT INTO NotificationHandler VALUES (1, '5319275A.51895FA4EA97F_cv1g1gvanyjgm!App'), (2, 'Chrome')");
+  const add = db.prepare("INSERT INTO Notification VALUES (?, ?, ?, ?, (1798000000000 + 11644473600000) * 10000)");
+  const toast = (...texts) => Buffer.from(`<toast><visual><binding template="ToastGeneric">${texts.map((t) => `<text id="1">${t}</text>`).join('')}<text/></binding></visual></toast>`);
+  add.run(1, 1, 'toast', toast('Ana &amp; Zé', 'Oi &#x1F431; &lt;3'));
+  add.run(2, 1, 'badge', toast('x'));
+  add.run(3, 2, 'toast', toast('Bia', 'Olá', 'web.whatsapp.com'));
+  db.close();
+  const { ok, items } = await readWindowsNotifications(0, 15, file);
+  assert.strictEqual(ok, true);
+  assert.deepStrictEqual(items.map((i) => [i.id, i.app, i.title, i.body]), [[1, 'WhatsApp', 'Ana & Zé', 'Oi 🐱 <3'], [3, 'WhatsApp Web', 'Bia', 'Olá — web.whatsapp.com']]);
+  assert.strictEqual(items[0].arrivalTime, 1798000000000);
+  assert.deepStrictEqual((await readWindowsNotifications(1, 15, file)).items.map((i) => i.id), [3]);
+  assert.strictEqual((await readWindowsNotifications(0, 15, path.join(dir, 'nada.db'))).error, 'unreadable');
+  console.log('✓ Windows notifications passed');
+}
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiggo-feat-'));
+  try {
+    testCalc(); console.log('✓ Quick math passed');
+    testCommands(); console.log('✓ Commands and times passed');
+    testAgenda(); console.log('✓ iCal agenda (time zones, repeats, exceptions) passed');
+    testReminders(dir); console.log('✓ Reminders passed');
+    testShelf(dir); console.log('✓ Shelf passed');
+    await testAi(dir); console.log('✓ AI providers and key storage passed');
+    testParsers(); console.log('✓ Weather, battery, volume and cover parsers passed');
+    await testWindowsNotifications(dir);
+    console.log('\nALL FEATURE TESTS PASSED!');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

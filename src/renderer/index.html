@@ -8,7 +8,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="island" class="island collapsed" data-mood="idle" data-coat="white">
+  <div id="island" class="island collapsed" data-mood="idle" data-coat="white" data-tab="home">
+   <div class="island-clip">
     <div class="glow" aria-hidden="true"></div>
     <!-- Top Compact Pill Header (always visible) -->
     <div id="pill-bar" class="pill-bar" role="button" tabindex="0" aria-label="Expandir ou recolher Tiggo">
@@ -33,6 +34,23 @@
             <ellipse cx="34.5" cy="11.5" rx="6.2" ry="5.4" />
             <circle cx="33.5" cy="27.5" r="4.5" />
           </g>
+          <!-- Calico: white with an orange and a black side -->
+          <g class="tiggo-calico" clip-path="url(#tiggo-face-clip)" aria-hidden="true">
+            <path class="ginger" d="M2 5 L18.5 5 Q19.5 10.5 17.5 14 Q19 20.5 12.5 22.5 Q7 23.5 2 20 Z" />
+            <path class="dark" d="M23 5 L38 5 L38 17.5 Q33 17 30.5 13.8 Q25 14 23 5 Z" />
+            <ellipse class="ginger" cx="33" cy="29" rx="6" ry="4.4" />
+            <ellipse class="dark" cx="7" cy="30.5" rx="4.6" ry="3.4" />
+          </g>
+          <!-- Tortoiseshell: black mottled with yellow and orange, no white -->
+          <g class="tiggo-tortie" clip-path="url(#tiggo-face-clip)" aria-hidden="true">
+            <path class="ginger" d="M20 5 Q18.6 9 20.4 12.4 Q21 16.5 19.6 20 Q22.6 17.4 22.4 13.4 Q26 13.6 28 11.4 Q31.5 11.6 33 8 L30 5 Z" />
+            <path class="amber" d="M4 11 Q8 9.4 10.6 12 Q9.4 14 6.8 14.2 Q5.6 17 2 16 Z" />
+            <path class="ginger" d="M2 22.5 Q6.4 21.4 8 24.4 Q11.6 24.6 12 28 Q9.6 30.4 6 29 Q3.6 28.6 2 26 Z" />
+            <path class="amber" d="M31 22.6 Q34.6 21 38 23 L38 28 Q34.6 28.8 33 26.4 Q30.6 25.4 31 22.6 Z" />
+            <path class="amber" d="M17 26.6 Q20.4 24.6 23.6 26.8 Q25.4 28.6 23.6 31.4 L18.6 31.4 Q16.2 29 17 26.6 Z" />
+            <circle class="ginger" cx="28.4" cy="28.6" r="1.5" />
+            <circle class="amber" cx="13.4" cy="9.4" r="1.6" />
+          </g>
           <!-- Subtle tabby forehead stripes (visible in orange/gray coats) -->
           <g class="tiggo-stripes" aria-hidden="true">
             <rect x="18.7" y="7.2" width="2.6" height="4.8" rx="1.2" />
@@ -56,89 +74,167 @@
       </div>
 
       <div class="pill-status">
+        <svg id="pill-icon" class="ic hidden" viewBox="0 0 24 24" aria-hidden="true"><path /></svg>
         <span id="pill-title" class="pill-title">Tiggo</span>
         <span id="pill-sub" class="pill-sub"></span>
       </div>
 
+      <!-- Resting notch: only the clock; now and then the cat takes its place -->
+      <div class="rest" aria-hidden="true">
+        <img class="rest-art hidden" data-art alt="" />
+        <span class="rest-mid">
+          <span id="rest-clock" class="rest-clock"></span>
+          <span id="rest-cat" class="rest-cat"></span>
+        </span>
+      </div>
+
+      <!-- Open notch: date and time always on top -->
+      <div class="head-line"><span id="head-page"></span><span id="head-battery" class="head-battery hidden"></span><span id="head-date"></span><strong id="head-clock"></strong></div>
+
       <div class="pill-right">
+        <svg id="quiet-dot" class="ic quiet-dot hidden" viewBox="0 0 24 24" role="img" aria-label="Modo silêncio"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></svg>
         <span id="cam-dot" class="priv-dot cam hidden" title="Câmera em uso"></span>
         <span id="mic-dot" class="priv-dot mic hidden" title="Microfone em uso"></span>
         <div id="eq-bars" class="eq-bars hidden" aria-hidden="true">
-          <span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span>
         </div>
         <span id="pill-badge" class="pill-badge hidden">0</span>
         <span id="lan-dot" class="lan-dot" title="Status LAN (Windows ↔ Mac)"></span>
       </div>
     </div>
 
+    <!-- The cat holding a sign: reminders, water, breaks -->
+    <div id="sign" class="sign" role="alertdialog" aria-labelledby="sign-text">
+      <div id="sign-cat" class="sign-cat" aria-hidden="true"></div>
+      <span class="sign-paw left" aria-hidden="true"></span>
+      <span class="sign-paw right" aria-hidden="true"></span>
+      <div class="sign-board">
+        <div id="sign-text" class="sign-text"></div>
+        <div id="sign-actions" class="btn-row"></div>
+      </div>
+    </div>
+
+    <!-- Start-up hello: the cat waves -->
+    <div class="hello" role="status">
+      <div class="hello-pet" aria-hidden="true"><div id="hello-cat"></div><span class="hello-paw"></span></div>
+      <div id="hello-text" class="hello-text"></div>
+    </div>
+
     <!-- Expanded Workspace -->
     <div id="expanded-body" class="expanded-body">
-      <header class="x-head">
-        <nav class="tabs" role="tablist" aria-label="Telas do Tiggo">
-          <button class="tab active" data-tab="home" role="tab" title="Início"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></button>
-          <button class="tab" data-tab="agents" role="tab" title="Agentes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg><span class="tab-dot hidden" id="tab-dot-agents"></span></button>
-          <button class="tab" data-tab="notifs" role="tab" title="Alertas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span class="tab-dot hidden" id="tab-dot-notifs"></span></button>
-          <button class="tab" data-tab="media" role="tab" title="Música"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg></button>
-          <button class="tab" data-tab="tools" role="tab" title="Voz e arquivos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg></button>
-          <button class="tab" data-tab="settings" role="tab" title="Ajustes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
-        </nav>
+        <div id="cmd-box" class="cmd-box" data-home-extra="homeCommand">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7l5 5-5 5M12.5 17H19"/></svg>
+          <input id="cmd-input" class="cmd-input" maxlength="2000" autocomplete="off" spellcheck="false" placeholder="Peça algo: abrir Spotify, timer 10 min, 350*3" aria-label="Comando, conta ou pergunta" />
+          <span id="cmd-preview" class="cmd-preview"></span>
+          <button id="cmd-mic" class="icon-ghost sm" title="Falar em vez de digitar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg></button>
+        </div>
         <div class="head-actions">
           <button id="btn-pin" class="icon-ghost" title="Fixar aberta"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/></svg></button>
           <button id="btn-collapse" class="icon-ghost" title="Recolher (Esc)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 14.5L12 9l5.5 5.5"/></svg></button>
         </div>
-      </header>
 
       <div id="toast" class="toast hidden"></div>
 
       <!-- HOME -->
       <section class="panel active" id="panel-home">
-        <div class="grid">
-          <div class="card card-media" id="home-media" data-home="homeMedia">
-            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5.5l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></svg> Tocando</div>
-            <div class="home-track" id="home-track">Nada tocando</div>
-            <div class="home-artist" id="home-artist">Spotify, YouTube ou Apple Music</div>
-            <div class="media-controls">
-              <button class="round-btn" data-media="prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" class="ic fill"><path d="M7 6v12M18 6.5v11l-8-5.5z"/></svg></button>
-              <button class="round-btn solid play-btn" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
-              <button class="round-btn" data-media="next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
+        <div id="home-main" class="home-main">
+          <div class="home-cards">
+            <div class="card home-media" id="home-media" data-home="homeMedia">
+              <img class="art small hidden" data-art alt="" />
+              <div class="home-media-main">
+                <div class="home-media-top">
+                  <div class="media-info"><div class="home-track" id="home-track">Nada tocando</div><div class="home-artist" id="home-artist"></div></div>
+                  <div class="bare-controls">
+                    <button data-media="prev" title="Anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.5 6.5v11L4 12zM20 6.5v11L12.5 12z"/></svg></button>
+                    <button class="play-btn" data-media="playpause" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
+                    <button data-media="next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 6.5v11L20 12zM4 6.5v11l7.5-5.5z"/></svg></button>
+                  </div>
+                </div>
+                <div class="home-bar"><i id="home-bar"></i></div>
+              </div>
             </div>
+            <button class="card home-clock-card" id="home-clock-card" title="Ver o dia">
+              <span id="home-clock" class="home-clock"></span>
+              <span class="home-date"><b id="home-weekday"></b> <span id="home-date"></span></span>
+            </button>
+        <div id="home-day" class="card home-day">
+          <button id="home-weather" class="day-chip" data-home-extra="homeWeather" title="Ver a previsão">
+            <span id="home-weather-icon" class="day-icon"></span>
+            <span class="day-main"><strong id="home-weather-temp">Clima</strong><span id="home-weather-sub">Escolher cidade</span></span>
+          </button>
+          <button id="home-agenda" class="day-chip" data-home-extra="homeAgenda" title="Ver a agenda">
+            <span class="day-icon"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span>
+            <span class="day-main"><strong id="home-agenda-title">Agenda</strong><span id="home-agenda-sub">Conectar agenda</span></span>
+          </button>
+        </div>
           </div>
-
-          <div class="card card-focus" data-home="homeFocus">
-            <div class="card-label">Foco</div>
-            <div class="ring-wrap">
-              <svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
-                <circle class="ring-track" cx="32" cy="32" r="27"/>
-                <circle class="ring-fill" id="focus-ring" cx="32" cy="32" r="27"/>
-              </svg>
-              <div id="focus-timer" class="ring-time">25:00</div>
-            </div>
-            <div class="btn-row">
-              <button id="btn-focus-toggle" class="btn primary sm">Iniciar</button>
-              <button id="btn-focus-reset" class="btn ghost sm">Zerar</button>
-            </div>
-          </div>
-
-          <div class="card card-water" data-home="homeWater">
-            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg> Água</div>
-            <div class="water-count"><span id="water-today">0</span><span class="water-goal">de <span id="water-goal">8</span> copos</span></div>
-            <div class="water-dots" id="water-dots"></div>
-            <div class="btn-row">
-              <button id="btn-water-add" class="btn primary sm">Bebi</button>
-              <button id="btn-water-sub" class="btn ghost sm" title="Desfazer">−1</button>
-            </div>
-          </div>
-
-          <div class="card card-agents" id="home-agents" data-home="homeAgents">
-            <div class="card-label"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg> Agentes</div>
-            <div class="home-agents-status" id="home-agents-status">Tudo tranquilo</div>
-            <div class="home-agents-sub" id="home-agents-sub">Nenhum pedido esperando você.</div>
-            <button class="btn ghost sm" id="btn-home-agents">Abrir</button>
+          <div class="quick-row">
+            <button class="quick" id="quick-focus" data-home="homeFocus" title="Foco"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5"/></svg><span id="quick-focus-text"></span></button>
+            <button class="quick" id="quick-water" data-home="homeWater" title="Bebi um copo de água"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg><span id="quick-water-text"></span></button>
+            <button class="quick" id="quick-agents" data-home="homeAgents" title="Agentes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg><i id="tab-dot-agents" class="quick-dot hidden"></i></button>
+            <button class="quick" id="quick-notifs" title="Alertas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><i id="tab-dot-notifs" class="quick-dot hidden"></i></button>
+            <button class="quick" id="quick-quiet" title="Modo silêncio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></svg></button>
+            <button class="quick" id="quick-print" title="Print da tela"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg></button>
+            <button class="quick" id="quick-shelf" title="Prateleira, voz e arquivos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l8 4.5v8l-8 4.5-8-4.5V8z"/><path d="M4 8l8 4.5L20 8M12 12.5v8"/></svg></button>
+            <button class="quick" id="btn-settings" title="Ajustes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
           </div>
         </div>
-        <div id="home-empty" class="empty-card hidden">
-          <div class="empty-title">Tela inicial vazia</div>
-          <div class="empty-sub">Escolha o que aparece aqui em Ajustes › Tela inicial.</div>
+        <div id="cmd-answer" class="card cmd-answer hidden">
+          <div class="cmd-answer-head"><span id="cmd-answer-label" class="card-label"></span>
+            <div class="btn-row"><button id="cmd-copy" class="link-btn">Copiar</button><button id="cmd-close" class="link-btn">Fechar</button></div>
+          </div>
+          <div id="cmd-answer-text" class="cmd-answer-text"></div>
+        </div>
+      </section>
+
+      <!-- FOCUS + WATER -->
+      <section class="panel" id="panel-focus">
+        <div class="focus-top">
+          <div class="focus-main">
+            <div class="focus-scale" aria-hidden="true"><span>15</span><span>30</span><span>45</span><span>60</span></div>
+            <div id="focus-bar" class="focus-bar" role="group" aria-label="Minutos de foco"></div>
+          </div>
+          <div class="focus-side">
+            <div id="focus-timer" class="focus-time">25:00</div>
+            <div id="focus-label" class="focus-label">Foco</div>
+          </div>
+        </div>
+        <div class="focus-row">
+          <label class="focus-break">Pausa <select id="sel-break" class="input select"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option></select></label>
+          <div class="btn-row"><button id="btn-focus-reset" class="btn ghost sm">Zerar</button><button id="btn-focus-toggle" class="btn focus-btn sm">Iniciar</button></div>
+        </div>
+        <div class="water-row">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg>
+          <div class="water-count"><strong id="water-today">0</strong> de <span id="water-goal">8</span></div>
+          <div class="water-dots" id="water-dots"></div>
+          <button id="btn-water-sub" class="btn ghost sm" title="Desfazer">−1</button>
+          <button id="btn-water-add" class="btn water-btn sm">Bebi</button>
+        </div>
+      </section>
+
+      <!-- MY DAY: weather, agenda, reminders -->
+      <section class="panel cols" id="panel-day">
+        <div class="card day-card">
+          <div class="day-head"><span class="card-label">Clima</span><button id="btn-city-change" class="link-btn hidden">Trocar cidade</button></div>
+          <div id="weather-now" class="weather-now hidden"></div>
+          <div id="weather-hours" class="weather-hours"></div>
+          <div id="weather-days" class="weather-days"></div>
+          <form id="city-form" class="connect-row"><input id="inp-city" class="input" maxlength="80" placeholder="Digite a sua cidade" aria-label="Cidade" /><button class="btn primary sm">Procurar</button></form>
+          <div id="city-results" class="stack tight"></div>
+        </div>
+        <div class="card day-card">
+          <div class="day-head"><span class="card-label">Agenda de hoje e amanhã</span><button id="btn-agenda-edit" class="link-btn">Agendas</button></div>
+          <div id="agenda-list" class="stack tight"></div>
+          <div id="agenda-setup" class="stack tight hidden">
+            <div id="agenda-sources" class="stack tight"></div>
+            <form id="agenda-form" class="connect-row"><input id="inp-agenda" class="input" placeholder="Link iCal da agenda (https://...ics)" aria-label="Link da agenda" /><button class="btn primary sm">Conectar</button></form>
+            <div class="muted">No Google Agenda: Configurações › a sua agenda › Endereço secreto no formato iCal. O Tiggo só lê.</div>
+          </div>
+        </div>
+        <div class="card day-card">
+          <div class="day-head"><span class="card-label">Lembretes do gato</span></div>
+          <form id="reminder-form" class="connect-row"><input id="inp-reminder" class="input" maxlength="160" placeholder="tirar o bolo em 20 min" aria-label="Novo lembrete" /><button class="btn primary sm">Lembrar</button></form>
+          <div id="reminder-list" class="stack tight"></div>
         </div>
       </section>
 
@@ -166,6 +262,7 @@
         <div class="panel-bar">
           <span class="panel-title">Alertas</span>
           <div class="btn-row">
+            <button id="btn-quiet" class="btn ghost sm" aria-pressed="false">Silêncio</button>
             <button id="btn-notif-sim" class="btn ghost sm">Testar</button>
             <button id="btn-notif-clear" class="btn ghost sm">Limpar</button>
           </div>
@@ -173,13 +270,16 @@
         <div id="notif-list" class="stack"></div>
         <div id="notif-empty" class="empty-card">
           <div class="empty-title">Sem alertas agora</div>
-          <div class="empty-sub">WhatsApp, e-mail, Discord, Telegram e outros avisos do Windows aparecem aqui e na ilha.</div>
+          <div class="empty-sub" id="notif-empty-sub">WhatsApp, e-mail, Discord, Telegram e outros avisos do sistema aparecem aqui e na ilha.</div>
+          <button id="btn-notif-access" class="btn sm hidden">Abrir Ajustes do Sistema</button>
         </div>
       </section>
 
       <!-- MEDIA -->
       <section class="panel" id="panel-media">
         <div class="media-hero">
+          <button id="record" class="record" title="Trocar entre disco e capa"><img class="art hidden" data-art alt="Capa do álbum" /><span class="record-hole"></span></button>
+          <div class="media-side">
           <div class="media-info">
             <div id="media-track" class="media-track">Nada tocando agora</div>
             <div id="media-artist" class="media-artist">Spotify, YouTube ou Apple Music</div>
@@ -189,11 +289,21 @@
             <button class="round-btn solid play-btn" id="btn-media-play" title="Tocar / pausar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="play-icon" d="M8 5.5v13l11-6.5z"/></svg></button>
             <button class="round-btn" id="btn-media-next" title="Próxima"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 6v12M6 6.5v11l8-5.5z"/></svg></button>
           </div>
+          <div id="media-progress" class="media-line hidden"><span id="media-pos">0:00</span><input type="range" id="rng-seek" class="range" min="0" max="100" value="0" aria-label="Posição da música" /><span id="media-dur">0:00</span></div>
+          <div id="media-volume" class="media-line hidden"><button id="btn-mute" class="icon-ghost sm" title="Ligar / desligar o som"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="wave" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg></button><input type="range" id="rng-volume" class="range" min="0" max="100" value="50" aria-label="Volume" /><span id="vol-text">50%</span></div>
+          </div>
         </div>
       </section>
 
       <!-- TOOLS: voice + files -->
-      <section class="panel" id="panel-tools">
+      <section class="panel cols" id="panel-tools">
+        <div class="card shelf-card">
+          <div class="day-head"><span class="card-label">Prateleira</span>
+            <div class="btn-row"><button id="btn-shelf-clear" class="link-btn hidden">Esvaziar</button><button id="btn-print" class="btn ghost sm"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/></svg> Print da tela</button></div>
+          </div>
+          <div id="shelf-list" class="shelf-list"></div>
+        </div>
+
         <div class="card voice-card">
           <div class="voice-head">
             <button id="btn-voice-rec" class="btn primary sm"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/></svg> <span id="voice-btn-label">Ditar</span></button>
@@ -210,7 +320,7 @@
         <div id="dropzone" class="dropzone">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5V4.5M7.5 9L12 4.5 16.5 9"/><path d="M4.5 15v3a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-3"/></svg>
           <div id="drop-title" class="drop-title">Solte um arquivo aqui</div>
-          <div id="drop-sub" class="drop-sub">Converte imagens e dados, ou envia pro outro PC</div>
+          <div id="drop-sub" class="drop-sub">Vai para a prateleira, e dá para converter ou enviar pro outro PC</div>
         </div>
         <div id="file-actions" class="file-actions hidden">
           <div class="selected-file">
@@ -249,18 +359,40 @@
             <span>Pelagem</span>
             <div class="coat-picker" id="coat-picker">
               <button class="coat-dot active" data-coat="white" title="Frajola"></button>
+              <button class="coat-dot" data-coat="snow" title="Branco"></button>
+              <button class="coat-dot" data-coat="calico" title="Tricolor"></button>
+              <button class="coat-dot" data-coat="tortie" title="Escaminha"></button>
               <button class="coat-dot" data-coat="orange" title="Laranja"></button>
               <button class="coat-dot" data-coat="black" title="Preto"></button>
               <button class="coat-dot" data-coat="gray" title="Cinza"></button>
             </div>
           </div>
+          <label class="row"><span>Lembrar de beber água a cada <input type="number" id="inp-water-min" class="input xs" min="5" max="180" value="45" /> min</span><input type="checkbox" class="switch" id="chk-water-reminder" checked /></label>
+          <label class="row"><span>Avisar 10 min antes de um compromisso</span><input type="checkbox" class="switch" data-setting="agendaAlert" checked /></label>
+        </div>
+
+        <div class="group-label">Alertas</div>
+        <div class="card list-card">
+          <label class="row"><span>Modo silêncio</span><input type="checkbox" class="switch" id="chk-quiet" /></label>
+          <label class="row"><span>Esconder quem mandou e o que diz</span><input type="checkbox" class="switch" data-setting="notifHideContent" /></label>
+          <div class="row"><label for="sel-notif-duration">Tempo na tela</label><select id="sel-notif-duration" class="input select"><option value="short">3 segundos</option><option value="normal">6 segundos</option><option value="long">12 segundos</option></select></div>
           <label class="row"><span>Som nos alertas</span><input type="checkbox" class="switch" id="chk-notif-sound" checked /></label>
           <label class="row"><span>Espelhar alertas no outro PC</span><input type="checkbox" class="switch" id="chk-notif-mirror" checked /></label>
-          <label class="row"><span>Lembrar de beber água a cada <input type="number" id="inp-water-min" class="input xs" min="5" max="180" value="45" /> min</span><input type="checkbox" class="switch" id="chk-water-reminder" checked /></label>
+        </div>
+
+        <div class="group-label">Perguntar à IA</div>
+        <div class="card list-card">
+          <div class="row"><label for="sel-ai">Serviço</label><select id="sel-ai" class="input select"><option value="claude">Claude</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select></div>
+          <form id="ai-form" class="row"><input id="inp-ai-key" class="input grow" type="password" autocomplete="off" placeholder="Cole a sua chave de API" aria-label="Chave de API" /><button class="btn primary sm" id="btn-ai-save">Salvar</button></form>
+          <div class="row hidden" id="ai-model-row"><label for="sel-ai-model">Modelo</label><select id="sel-ai-model" class="input select model"></select></div>
+          <div class="row"><span class="muted" id="ai-status">Suas perguntas vão direto para o serviço escolhido, que pode cobrar pelo uso. A chave fica criptografada neste computador.</span></div>
         </div>
 
         <div class="group-label">Tela inicial</div>
         <div class="card list-card">
+          <label class="row"><span>Caixa de comandos</span><input type="checkbox" class="switch" data-setting="homeCommand" checked /></label>
+          <label class="row"><span>Clima</span><input type="checkbox" class="switch" data-setting="homeWeather" checked /></label>
+          <label class="row"><span>Agenda</span><input type="checkbox" class="switch" data-setting="homeAgenda" checked /></label>
           <label class="row"><span>Música</span><input type="checkbox" class="switch" data-home-toggle="homeMedia" checked /></label>
           <label class="row"><span>Foco</span><input type="checkbox" class="switch" data-home-toggle="homeFocus" checked /></label>
           <label class="row"><span>Água</span><input type="checkbox" class="switch" data-home-toggle="homeWater" checked /></label>
@@ -278,15 +410,36 @@
         <div class="group-label">Sistema</div>
         <div class="card list-card">
           <label class="row"><span>Indicadores câmera/mic e alertas (Caps, bateria)</span><input type="checkbox" class="switch" id="chk-hw-indicators" checked /></label>
-          <label class="row"><span>Esconder no topo quando não estiver usando</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
+          <div class="row"><label for="sel-open-mode">Abrir o notch</label><select id="sel-open-mode" class="input select"><option value="hover">Ao parar o mouse em cima</option><option value="click">Só com clique</option><option value="shortcut">Só com o atalho</option></select></div>
+          <label class="row"><span>Encolher quando houver uma janela cheia</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
+          <label class="row"><span>Sumir durante jogos em tela cheia</span><input type="checkbox" class="switch" data-setting="hideInGames" checked /></label>
+          <label class="row"><span>Dar um oi ao iniciar</span><input type="checkbox" class="switch" data-setting="sayHello" checked /></label>
+          <div class="row"><label for="inp-hello-name">Seu nome no oi</label><input id="inp-hello-name" class="input hello-name" maxlength="14" autocomplete="off" placeholder="Opcional" /></div>
           <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
+          <label class="row"><span>Atualizar sozinho quando sair versão nova</span><input type="checkbox" class="switch" id="chk-auto-update" checked /></label>
+          <div class="row"><span id="update-text" class="muted">Versão --</span><button id="btn-update-check" class="btn ghost sm">Procurar</button></div>
           <div class="row"><span>Atalho na Área de Trabalho</span><button id="btn-shortcut" class="btn ghost sm">Criar</button></div>
           <div class="row"><span class="muted">Tiggo · open-source (MIT) · inspirado no Coucou</span><button id="btn-quit" class="btn danger-ghost sm">Fechar Tiggo</button></div>
         </div>
       </section>
+
+      <button id="page-prev" class="page-arrow prev" title="Tela anterior"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6L9 12l5.5 6"/></svg></button>
+      <button id="page-next" class="page-arrow next" title="Próxima tela"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6L15 12l-5.5 6"/></svg></button>
+      <nav class="tabs" role="tablist" aria-label="Telas do Tiggo">
+        <button class="tab active" data-tab="home" role="tab" title="Início" aria-label="Início"></button>
+        <button class="tab" data-tab="media" role="tab" title="Música" aria-label="Música"></button>
+        <button class="tab" data-tab="focus" role="tab" title="Foco e água" aria-label="Foco e água"></button>
+        <button class="tab" data-tab="day" role="tab" title="Meu dia" aria-label="Meu dia"></button>
+        <button class="tab" data-tab="notifs" role="tab" title="Alertas" aria-label="Alertas"></button>
+        <button class="tab" data-tab="agents" role="tab" title="Agentes" aria-label="Agentes"></button>
+        <button class="tab" data-tab="tools" role="tab" title="Voz e arquivos" aria-label="Voz e arquivos"></button>
+        <button class="tab" data-tab="settings" role="tab" title="Ajustes" aria-label="Ajustes"></button>
+      </nav>
     </div>
+   </div>
   </div>
 
   <script src="app.js"></script>
+  <script src="daily.js"></script>
 </body>
 </html>

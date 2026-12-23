@@ -201,7 +201,7 @@ function getPlatformLabel() {
 
 function execAsync(cmd, args, timeout = 3500) {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout, windowsHide: true }, (err, stdout) => {
+    execFile(cmd, args, { timeout, windowsHide: true, maxBuffer: 24 * 1024 * 1024 }, (err, stdout) => {
       if (err) {
         resolve({ ok: false, stdout: '', error: err.message });
         return;
@@ -209,6 +209,15 @@ function execAsync(cmd, args, timeout = 3500) {
       resolve({ ok: true, stdout: (stdout || '').trim() });
     });
   });
+}
+
+/** Seconds, or null when the player doesn't say. AppleScript may write "12,5" in pt-BR. */
+function parseProgress(position, duration) {
+  const num = (v) => Number(String(v ?? '').replace(',', '.'));
+  const dur = num(duration);
+  const pos = num(position);
+  if (!(dur > 0) || !Number.isFinite(pos)) return { position: null, duration: null };
+  return { position: Math.max(0, Math.min(dur, pos)), duration: dur };
 }
 
 async function getNowPlayingWindows() {
@@ -221,7 +230,15 @@ try {
   if ($session) {
     $props = TiggoAwait ($session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
     $playback = $session.GetPlaybackInfo()
-    $__json = [PSCustomObject]@{ title = $props.Title; artist = $props.Artist; album = $props.AlbumTitle; status = [string]$playback.PlaybackStatus; source = $session.SourceAppUserModelId } | ConvertTo-Json -Compress
+    $pos = 0; $dur = 0
+    try {
+      $tl = $session.GetTimelineProperties()
+      $dur = $tl.EndTime.TotalSeconds
+      $pos = $tl.Position.TotalSeconds
+      # Players report the position now and then: add the time since that report
+      if ([string]$playback.PlaybackStatus -eq 'Playing' -and $tl.LastUpdatedTime.Year -gt 2000) { $pos += ([DateTimeOffset]::Now - $tl.LastUpdatedTime).TotalSeconds }
+    } catch {}
+    $__json = [PSCustomObject]@{ title = $props.Title; artist = $props.Artist; album = $props.AlbumTitle; status = [string]$playback.PlaybackStatus; source = $session.SourceAppUserModelId; position = [math]::Round($pos); duration = [math]::Round($dur) } | ConvertTo-Json -Compress
   }
 } catch {}
 if (-not $__json) {
@@ -246,7 +263,8 @@ $__json
       artist: String(parsed.artist || '').trim(),
       album: String(parsed.album || '').trim(),
       isPlaying: String(parsed.status || '').toLowerCase() === 'playing',
-      source: String(parsed.source || 'Windows Media')
+      source: String(parsed.source || 'Windows Media'),
+      ...parseProgress(parsed.position, parsed.duration)
     };
   } catch {
     return null;
@@ -262,7 +280,7 @@ if application "Spotify" is running then
       set artistName to artist of current track
       set albumName to album of current track
       set pState to player state as string
-      return "Spotify||" & trackName & "||" & artistName & "||" & albumName & "||" & pState
+      return "Spotify||" & trackName & "||" & artistName & "||" & albumName & "||" & pState & "||" & (player position as text) & "||" & (((duration of current track) / 1000) as text)
     end if
   end tell
 end if
@@ -273,7 +291,7 @@ if application "Music" is running then
       set artistName to artist of current track
       set albumName to album of current track
       set pState to player state as string
-      return "Music||" & trackName & "||" & artistName & "||" & albumName & "||" & pState
+      return "Music||" & trackName & "||" & artistName & "||" & albumName & "||" & pState & "||" & (player position as text) & "||" & ((duration of current track) as text)
     end if
   end tell
 end if
@@ -288,7 +306,8 @@ return ""
     title: parts[1].trim(),
     artist: parts[2].trim(),
     album: parts[3].trim(),
-    isPlaying: parts[4].trim().toLowerCase() === 'playing'
+    isPlaying: parts[4].trim().toLowerCase() === 'playing',
+    ...parseProgress(parts[5], parts[6])
   };
 }
 
@@ -373,18 +392,6 @@ $rgn = [TiggoWin]::CreateRoundRectRgn(0, 0, ${w} + 1, ${h} + 1, ${r}, ${r})
   return psHost.run(ps, { key: 'region', priority: true });
 }
 
-async function readWindowsNotifications(sinceId = 0, limit = 15) {
-  if (process.platform !== 'win32') return { ok: false, items: [] };
-  const scriptPath = unpackedPath(path.join(__dirname, 'win-notifications.py'));
-  const res = await execAsync('python', [scriptPath, String(sinceId), String(limit)], 4500);
-  if (!res.ok || !res.stdout) return { ok: false, items: [] };
-  try {
-    return JSON.parse(res.stdout);
-  } catch {
-    return { ok: false, items: [] };
-  }
-}
-
 async function createDesktopShortcut(appPath, execPath, isPackaged = false) {
   if (process.platform !== 'win32') {
     return { ok: false, error: 'Atalho automático disponível no Windows.' };
@@ -404,7 +411,7 @@ $sc = $ws.CreateShortcut($lnk)
 $sc.TargetPath = '${safeExec}'
 $sc.Arguments = '${args}'
 $sc.WorkingDirectory = '${workDir}'
-$sc.Description = 'Tiggo - Dynamic Island'
+$sc.Description = 'Tiggo Notch'
 if (Test-Path '${iconIco}') { $sc.IconLocation = '${iconIco}, 0' }
 $sc.Save()
 $lnk
@@ -503,6 +510,9 @@ try {
 }
 
 module.exports = {
+  psHost,
+  execAsync,
+  parseProgress,
   getLocalIPv4Addresses,
   getPlatformLabel,
   getNowPlaying,
@@ -510,7 +520,6 @@ module.exports = {
   pasteToActiveApp,
   stripWindowsCaption,
   applyWindowsRoundRegion,
-  readWindowsNotifications,
   createDesktopShortcut,
   getHardwareStatus,
   parseHardwareStatus,

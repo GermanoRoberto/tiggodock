@@ -1,18 +1,18 @@
 {
   "name": "tiggo",
-  "version": "1.1.1",
-  "description": "Tiggo: Dynamic Island gratuita e open-source para Windows e macOS, com sincronização LAN. Inspirada no Coucou.",
+  "version": "1.2.0",
+  "description": "Tiggo Notch: notch gratuito e open-source para Windows e macOS, com sincronização LAN. Inspirado no Coucou.",
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/smoke.test.js",
+    "test": "node tests/smoke.test.js && node tests/features.test.js",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
-    "dist": "electron-builder --publish never"
+    "dist": "electron-builder --publish never",
+    "sums": "node scripts/release-sums.js"
   },
   "keywords": [
     "tiggo",
-    "dynamic-island",
     "notch",
     "coucou",
     "windows",
@@ -22,6 +22,7 @@
   ],
   "license": "MIT",
   "dependencies": {
+    "ical.js": "^2.2.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {
@@ -42,7 +43,6 @@
       "LICENSE"
     ],
     "asarUnpack": [
-      "src/main/win-notifications.py",
       "scripts/agent-hook.js",
       "scripts/claude-hook.js"
     ],

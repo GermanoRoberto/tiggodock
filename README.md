@@ -1,6 +1,6 @@
-# Tiggo 🐱
+# Tiggo Notch 🐱
 
-Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Windows 10/11** e **macOS (Intel x64 & Apple Silicon)**, com sincronização em rede local (LAN) entre as duas máquinas.
+Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Intel x64 & Apple Silicon)**, com sincronização em rede local (LAN) entre as duas máquinas.
 
 <p align="center">
   <img src="docs/screenshots/ilha-compacta.png" width="460" alt="Ilha compacta no topo da tela">
@@ -8,11 +8,15 @@ Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Wi
 
 <p align="center">
   <img src="docs/screenshots/inicio.png" width="49%" alt="Painel Início">
-  <img src="docs/screenshots/agentes.png" width="49%" alt="Aprovação de agentes de IA">
+  <img src="docs/screenshots/musica.png" width="49%" alt="Música com disco girando">
 </p>
 <p align="center">
   <img src="docs/screenshots/ferramentas.png" width="49%" alt="Ditado e conversor de arquivos">
-  <img src="docs/screenshots/ajustes.png" width="49%" alt="Ajustes e LAN">
+  <img src="docs/screenshots/meu-dia.png" width="49%" alt="Clima, agenda e lembretes">
+</p>
+<p align="center">
+  <img src="docs/screenshots/foco.png" width="49%" alt="Foco e água">
+  <img src="docs/screenshots/gato-plaquinha.png" width="49%" alt="Gato segurando a plaquinha de lembrete">
 </p>
 
 > **Créditos e Referência:** O **Tiggo** é inspirado e referencia oficialmente o **[Coucou](https://github.com/Louis-CFM/coucou)** (criado por Louis Raillé, licença MIT), expandindo o conceito com utilitários gratuitos para o dia a dia e ponte LAN nativa entre Windows e Mac.
@@ -23,12 +27,19 @@ Uma **Ilha Dinâmica (*Dynamic Island*) gratuita e open-source (MIT)** para **Wi
 
 | Módulo | O que faz |
 | :--- | :--- |
-| **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 4 pelagens (**Branquinho**, **Laranjinha/Tigrado**, **Pretinho**, **Cinza**) e som sutil opcional. |
+| **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 7 pelagens (**Frajola**, **Branco**, **Tricolor**, **Escaminha**, **Laranja**, **Preto**, **Cinza**) e som sutil opcional. |
 | **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
 | **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
-| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player compacto: anterior, tocar/pausar (mostra o estado real) e próxima. |
+| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. O notch ganha a cor da capa do que está tocando. |
 | **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
-| **🏠 Tela inicial** | Escolha em Ajustes quais cards aparecem (Música, Foco, Água, Agentes); a ilha encolhe para caber só o que está ligado. |
+| **🪧 Gato com plaquinha** | O gato aparece segurando o lembrete (água, pausa ou o que você pedir, como `tirar o bolo em 20 min`), com botão para adiar. |
+| **⌨️ Caixa de comandos** | Na tela inicial: abre programas, liga timer, faz conta (`1.200 + 15%`), muda volume e cria lembrete, sem IA. |
+| **🌤️ Meu dia** | Clima da sua cidade e compromissos de hoje e amanhã por link iCal (Google, Outlook, Apple), com aviso 10 minutos antes. |
+| **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
+| **🗂️ Prateleira & Print** | Guarda arquivos na ilha para usar depois e tira print da tela. |
+| **✨ Pergunta à IA (opcional)** | Use a sua chave do Claude, OpenAI ou Gemini. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
+| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre quando o mouse para em cima e fecha sozinho; passar direto não abre. Com uma janela cheia na frente, encolhe para não atrapalhar as abas. Em jogo de tela cheia, some e guarda os avisos para depois. Ao iniciar, o gato dá bom dia, boa tarde ou boa noite. Dá para mudar em Ajustes. |
+| **🏠 Tela inicial** | Música, relógio, clima e agenda em cartões, com uma fila de atalhos. Escolha em Ajustes o que aparece. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |
 | **📋 Clipboard & Sync** | Histórico dos últimos 15 textos copiados + opção de sincronização automática de clipboard entre Windows e Mac. |
@@ -52,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/insta
 
 Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.dmg` / `-arm64.dmg`.
 
-> Os comandos de uma linha só funcionam com o repositório **público**. Enquanto for privado, baixe pelo Releases logado no GitHub (ou use `gh release download --repo GermanoRoberto/tiggodock`).
+> **Mac:** a versão 1.2.0 saiu primeiro para Windows. O arquivo do Mac entra no mesmo Release depois de testado; até lá, o comando do Mac só avisa que ainda não está disponível.
 
 ### Primeira abertura (app ainda sem assinatura)
 
@@ -65,7 +76,7 @@ Pelos comandos de uma linha não aparece aviso. Se baixar pelo navegador:
 
 ## 🚀 Como rodar em desenvolvimento (Windows e Mac)
 
-Pré-requisito: **Node.js 20+** (e Python 3 no Windows para o leitor nativo de notificações).
+Pré-requisito: **Node.js 20+**.
 
 ```bash
 git clone https://github.com/GermanoRoberto/tiggodock.git
@@ -90,6 +101,20 @@ npm run build:win
 npm run build:mac
 ```
 
+### 🔄 Atualização automática
+
+O Tiggo procura versão nova no GitHub ao abrir e uma vez por dia. Quando sai um Release mais novo, ele baixa o instalador, confere o SHA-256, instala sozinho e abre de novo (não interrompe se a ilha estiver aberta ou com pedido de agente). Dá para desligar em **Ajustes › Sistema**. A versão portátil só avisa.
+
+Para o updater agir, **todo Release `vX.Y.Z` precisa ter**:
+
+| Arquivo | Para |
+| :--- | :--- |
+| `Tiggo-Setup-X.Y.Z.exe` | Windows |
+| `Tiggo-X.Y.Z-mac-x64.zip` (e `-arm64.zip`) | Mac |
+| `SHA256SUMS-X.Y.Z.txt` | conferência dos arquivos |
+
+Gere o `SHA256SUMS` com todos os instaladores na pasta `dist` (os do Mac e do Windows juntos): `npm run sums`. Release sem o arquivo de um sistema ou sem o SHA256SUMS não é oferecido àquele sistema.
+
 ---
 
 ## 🔗 Conectando Windows ↔ Mac (LAN)
@@ -112,6 +137,11 @@ npm run build:mac
 ```bash
 npm test
 ```
+
+## 🙏 Componentes
+
+- Clima: [Open-Meteo](https://open-meteo.com/) (dados CC BY 4.0).
+- Agenda: [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0).
 
 ## 📄 Licença
 

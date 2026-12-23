@@ -22,7 +22,7 @@ const toastEl = document.getElementById('toast');
 
 let expanded = false;
 let pinned = false;
-let activeTab = 'notifs';
+let activeTab = 'home';
 let appState = {};
 let pendingPermissions = [];
 let tabBeforeAgent = null; // tab to go back to once agent requests are answered
@@ -35,7 +35,7 @@ let activeMicroBanner = null;
 let microBannerTimer = null;
 let activeGreeting = null;
 let greetingTimer = null;
-const TAB_ORDER = ['home', 'agents', 'notifs', 'media', 'tools', 'settings'];
+const TAB_ORDER = ['home', 'media', 'focus', 'day', 'notifs', 'agents', 'tools', 'settings'];
 let lastWheelSwitch = 0;
 
 const TIGGO_GREETINGS = [
@@ -63,8 +63,12 @@ let currentMedia = null;
 
 // Focus & Water timers
 let focusSeconds = 25 * 60;
+let focusTotal = 25 * 60;
+let focusKind = 'foco'; // 'foco' | 'pausa'
+let focusEndsAt = 0;
 let focusRunning = false;
 let focusInterval = null;
+let stopwatchStart = 0;
 let waterInterval = null;
 
 // Voice recognition
@@ -85,8 +89,9 @@ function showToast(msg, duration = 3200) {
 
 // Gentle synthesized chime via Web Audio API (zero external audio files)
 let chimeCtx = null;
+let gaming = false; // hidden during a full-screen game
 function playNotifChime() {
-  if (appState.notifSound === false) return;
+  if (gaming || appState.notifSound === false || isQuiet()) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
@@ -111,7 +116,7 @@ function playNotifChime() {
 }
 
 function applyCoat(coat) {
-  const valid = ['white', 'orange', 'black', 'gray'].includes(coat) ? coat : 'white';
+  const valid = ['white', 'snow', 'calico', 'tortie', 'orange', 'black', 'gray'].includes(coat) ? coat : 'white';
   island.dataset.coat = valid;
   document.querySelectorAll('.coat-dot').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.coat === valid);
@@ -164,8 +169,8 @@ async function setExpanded(next) {
   await api.setExpanded(expanded);
 }
 
-// Older screens were merged: voice/files -> tools, focus -> home, lan -> settings
-const TAB_ALIASES = { voice: 'tools', files: 'tools', focus: 'home', lan: 'settings' };
+// Older screens were merged: voice/files -> tools, lan -> settings
+const TAB_ALIASES = { voice: 'tools', files: 'tools', lan: 'settings' };
 function switchTab(requested) {
   const tabName = TAB_ALIASES[requested] || requested;
   activeTab = tabName;
@@ -175,7 +180,10 @@ function switchTab(requested) {
     refreshPillSummary();
   }
   document.querySelectorAll('.tab').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.tab === tabName);
+    const on = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+    if (on) document.getElementById('head-page').textContent = btn.title;
   });
   document.querySelectorAll('.panel').forEach((panel) => {
     panel.classList.toggle('active', panel.id === `panel-${tabName}`);
@@ -183,14 +191,13 @@ function switchTab(requested) {
   fitIslandHeight();
 }
 
-// Home and music only hold a few cards: shrink the open island to fit them
-const FULL_HEIGHT = 430;
-const FIT_TABS = new Set(['home', 'media']);
+// The open island is always as short as its page
+const MAX_HEIGHT = 400;
 let fittedHeight = null;
 function fitIslandHeight() {
-  let height = FULL_HEIGHT;
+  let height = MAX_HEIGHT;
   const panel = document.getElementById(`panel-${activeTab}`);
-  if (panel && FIT_TABS.has(activeTab)) {
+  if (panel) {
     const items = [...panel.children].filter((el) => el.offsetParent !== null);
     const body = document.getElementById('expanded-body');
     if (items.length > 0 && body) {
@@ -201,7 +208,7 @@ function fitIslandHeight() {
         return y;
       };
       const bottom = Math.max(...items.map(bottomIn));
-      height = Math.min(FULL_HEIGHT, Math.ceil(44 + bottom + 14));
+      height = Math.min(MAX_HEIGHT, Math.ceil(44 + bottom + 30)); // header above, page dots below
     }
   }
   if (height === fittedHeight) return;
@@ -210,20 +217,17 @@ function fitIslandHeight() {
   api.setIslandHeight(height);
 }
 
+// Lists fill up at any time (alerts, requests, reminders): follow the content
+new MutationObserver(() => requestAnimationFrame(fitIslandHeight)).observe(document.getElementById('expanded-body'), {
+  subtree: true, childList: true, attributes: true, attributeFilter: ['class']
+});
+
 // Home cards the user can switch on/off in Settings
 function applyHomeCards() {
-  const cards = [...document.querySelectorAll('[data-home]')];
-  let visible = [];
-  cards.forEach((card) => {
-    const on = appState[card.dataset.home] !== false;
-    card.classList.toggle('hidden', !on);
-    card.classList.remove('span-2');
-    if (on) visible.push(card);
+  document.querySelectorAll('[data-home]').forEach((node) => {
+    node.classList.toggle('hidden', appState[node.dataset.home] === false);
   });
-  // An odd card out takes the whole row instead of leaving a hole
-  if (visible.length % 2 === 1) visible[visible.length - 1].classList.add('span-2');
-  document.getElementById('home-empty').classList.toggle('hidden', visible.length > 0);
-  document.querySelector('#panel-home .grid').classList.toggle('hidden', visible.length === 0);
+  applyHomeExtras();
   document.querySelectorAll('[data-home-toggle]').forEach((chk) => {
     chk.checked = appState[chk.dataset.homeToggle] !== false;
   });
@@ -254,24 +258,51 @@ function formatTime(sec) {
 }
 
 // Pill grows when it has a message (alert, agent, music) so the text is not cut
-let pillWide = false;
+const SONG_INTRO_MS = 4500;
+let introducedSong = '';
+let introUntil = 0;
+let pillSize = '';
 function refreshPillSummary() {
   refreshPillContent();
   const text = `${pillTitle.textContent} ${pillSub.textContent}`.trim();
-  const wide = text.length > 22;
-  island.classList.toggle('wide', wide);
-  if (wide !== pillWide) {
-    pillWide = wide;
-    api.setPillWide(wide);
+  const size = island.classList.contains('clock') && !island.classList.contains('playing') ? 'rest' : text.length > 22 ? 'wide' : 'normal';
+  island.classList.toggle('wide', size === 'wide');
+  if (size !== pillSize) {
+    pillSize = size;
+    api.setPillSize(size);
   }
+}
+
+// Line icons instead of emoji: they can take the colour of the cover
+const CHAT_ICON = 'M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z';
+const NOTICE_ICONS = {
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5h4',
+  whatsapp: CHAT_ICON,
+  discord: CHAT_ICON,
+  teams: CHAT_ICON,
+  slack: CHAT_ICON,
+  mail: 'M4 6.5h16v11H4zM4.5 7l7.5 6 7.5-6',
+  telegram: 'M20.5 4L3.5 11l6 2.5L12 20zM9.5 13.5L20.5 4',
+  browser: 'M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0zM4 12h16M12 4c-5 5-5 11 0 16c5-5 5-11 0-16z',
+  music: 'M9 17.5V6l10-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0zM19 15.5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0z',
+  copy: 'M9 9h10v11H9zM15 9V4H5v11h4'
+};
+const pillIcon = document.getElementById('pill-icon');
+function setPillIcon(name) {
+  pillIcon.classList.toggle('hidden', !name);
+  if (name) pillIcon.firstElementChild.setAttribute('d', NOTICE_ICONS[name] || NOTICE_ICONS.bell);
 }
 
 function refreshPillContent() {
   renderHome();
-  island.classList.remove('clock');
+  island.classList.remove('clock', 'playing', 'notice');
+  // While something plays, notices wear the colour of its cover
+  island.classList.toggle('tuned', Boolean(currentMedia && currentMedia.title && currentMedia.isPlaying));
+  setPillIcon(null);
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
   pillBadge.classList.toggle('hidden', count === 0);
+  pillBadge.classList.toggle('urgent', pendingPermissions.length > 0);
 
   if (count > 0 && pendingPermissions.length > 0) {
     setMood('alert');
@@ -283,16 +314,20 @@ function refreshPillContent() {
 
   if (activeNotifBanner) {
     setMood('happy');
-    const icon = notifIcon(activeNotifBanner.category);
+    island.classList.add('notice');
+    setPillIcon(activeNotifBanner.category || 'bell');
     const nTitle = activeNotifBanner.title && activeNotifBanner.title !== activeNotifBanner.app ? ` • ${activeNotifBanner.title}` : '';
-    pillTitle.textContent = `${icon} ${activeNotifBanner.app}${nTitle}`;
-    pillSub.textContent = activeNotifBanner.body || 'Nova notificação';
+    const hide = appState.notifHideContent === true;
+    pillTitle.textContent = `${activeNotifBanner.app}${hide ? '' : nTitle}`;
+    pillSub.textContent = (!hide && activeNotifBanner.body) || 'Nova notificação';
     eqBars.classList.add('hidden');
     return;
   }
 
   if (activeMicroBanner) {
     setMood(activeMicroBanner.mood || 'focus');
+    island.classList.toggle('notice', activeMicroBanner.mood !== 'alert');
+    setPillIcon(activeMicroBanner.icon);
     pillTitle.textContent = activeMicroBanner.title;
     pillSub.textContent = activeMicroBanner.sub || '';
     eqBars.classList.add('hidden');
@@ -318,16 +353,37 @@ function refreshPillContent() {
   if (focusRunning) {
     setMood('focus');
     pillTitle.textContent = formatTime(focusSeconds);
-    pillSub.textContent = 'foco';
+    pillSub.textContent = focusKind;
     eqBars.classList.add('hidden');
     return;
   }
 
-  if (currentMedia && currentMedia.title) {
-    setMood(currentMedia.isPlaying ? 'music' : 'idle');
-    pillTitle.textContent = currentMedia.title;
-    pillSub.textContent = currentMedia.artist || currentMedia.source || 'Tocando';
-    eqBars.classList.toggle('hidden', !currentMedia.isPlaying);
+  if (stopwatchStart) {
+    setMood('focus');
+    pillTitle.textContent = formatTime(Math.floor((Date.now() - stopwatchStart) / 1000));
+    pillSub.textContent = 'cronômetro';
+    eqBars.classList.add('hidden');
+    return;
+  }
+
+  if (currentMedia && currentMedia.title && currentMedia.isPlaying) {
+    setMood('music');
+    eqBars.classList.remove('hidden');
+    // A new song introduces itself, then the clock comes back between the cover and the bars
+    const song = `${currentMedia.title}|${currentMedia.artist}`;
+    if (song !== introducedSong) {
+      introducedSong = song;
+      introUntil = Date.now() + SONG_INTRO_MS;
+      setTimeout(refreshPillSummary, SONG_INTRO_MS + 50);
+    }
+    if (Date.now() < introUntil) {
+      pillTitle.textContent = currentMedia.title;
+      pillSub.textContent = currentMedia.artist || currentMedia.source || 'Tocando';
+      return;
+    }
+    island.classList.add('clock', 'playing');
+    pillTitle.textContent = '';
+    pillSub.textContent = '';
     return;
   }
 
@@ -335,9 +391,59 @@ function refreshPillContent() {
   eqBars.classList.add('hidden');
   // Idle: just the time, like a clock living in the notch
   island.classList.add('clock');
-  pillTitle.textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  pillTitle.textContent = '';
   pillSub.textContent = '';
 }
+
+// --- Clock: rolling digits, shared by the resting notch, the open header and the home page ---
+function rollDigits(node, text) {
+  if (node.dataset.text === text) return;
+  const before = node.dataset.text || '';
+  node.dataset.text = text;
+  if (node.children.length !== text.length) {
+    node.replaceChildren(...[...text].map((ch) => {
+      const cell = document.createElement('span');
+      cell.className = ch === ':' ? 'digit colon' : 'digit';
+      cell.textContent = ch;
+      return cell;
+    }));
+    return;
+  }
+  [...text].forEach((ch, i) => {
+    if (ch === before[i]) return;
+    const cell = node.children[i];
+    cell.textContent = ch;
+    cell.classList.remove('roll');
+    void cell.offsetWidth; // restarts the animation
+    cell.classList.add('roll');
+  });
+}
+
+const clockNodes = ['rest-clock', 'head-clock', 'home-clock'].map((id) => document.getElementById(id));
+const dateText = (options) => new Date().toLocaleDateString('pt-BR', options).replace(/\./g, '');
+function tickClock() {
+  const now = new Date();
+  const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  clockNodes.forEach((node) => rollDigits(node, time));
+  const short = dateText({ weekday: 'short', day: 'numeric', month: 'short' }).replace(/ de /g, ' ');
+  document.getElementById('head-date').textContent = short;
+  document.getElementById('home-weekday').textContent = dateText({ weekday: 'short' });
+  document.getElementById('home-date').textContent = dateText({ day: 'numeric', month: 'short' }).replace(' de ', ' ');
+  // Wake up right after the minute turns, so the clock is never late
+  setTimeout(tickClock, 60000 - (Date.now() % 60000) + 20);
+}
+tickClock();
+
+// After resting for a while the clock fades and the cat peeks out for a moment
+const PEEK_EVERY_MS = 24000;
+const PEEK_FOR_MS = 5200;
+function peekCat() {
+  if (!island.classList.contains('clock') || island.classList.contains('playing') || !island.classList.contains('collapsed') || island.matches(':hover')) return;
+  island.classList.add('cat-peek');
+  setTimeout(() => island.classList.remove('cat-peek'), PEEK_FOR_MS);
+}
+setInterval(peekCat, PEEK_EVERY_MS);
+pillBar.addEventListener('mouseenter', () => island.classList.remove('cat-peek'));
 
 // --- Home dashboard + tab dots ---
 function renderHome() {
@@ -348,15 +454,9 @@ function renderHome() {
   document.getElementById('home-artist').textContent = playing
     ? currentMedia.artist || currentMedia.source || ''
     : 'Spotify, YouTube ou Apple Music';
+  document.getElementById('record').classList.toggle('spinning', Boolean(playing && currentMedia.isPlaying));
 
   const waiting = pendingPermissions.length;
-  const card = document.getElementById('home-agents');
-  card.classList.toggle('waiting', waiting > 0);
-  document.getElementById('home-agents-status').textContent =
-    waiting === 0 ? 'Tudo tranquilo' : waiting === 1 ? '1 pedido esperando' : `${waiting} pedidos esperando`;
-  document.getElementById('home-agents-sub').textContent =
-    waiting === 0 ? 'Nenhum pedido esperando você.' : `${pendingPermissions[0].agent}: ${pendingPermissions[0].command}`;
-
   document.getElementById('tab-dot-agents').classList.toggle('hidden', waiting === 0);
   document.getElementById('tab-dot-notifs').classList.toggle('hidden', unreadNotifs === 0);
 }
@@ -384,14 +484,14 @@ window.addEventListener('mousemove', (e) => {
 
 // --- Pill & Navigation events ---
 // Opening the island jumps straight to what is waiting: agent request first, then new alerts
+function jumpToWaiting() {
+  if (pendingPermissions.length > 0) {
+    if (activeTab !== 'agents') tabBeforeAgent = activeTab;
+    switchTab('agents');
+  } else if (unreadNotifs > 0) switchTab('notifs');
+}
 function toggleFromPill() {
-  if (!expanded) {
-    if (pendingPermissions.length > 0) {
-      if (activeTab !== 'agents') tabBeforeAgent = activeTab;
-      switchTab('agents');
-    }
-    else if (unreadNotifs > 0) switchTab('notifs');
-  }
+  if (!expanded) jumpToWaiting();
   setExpanded(!expanded);
 }
 pillBar.addEventListener('click', toggleFromPill);
@@ -421,17 +521,20 @@ function handleTabWheel(e) {
     if (e.deltaY > 0) setExpanded(true);
     return;
   }
-  const idx = TAB_ORDER.indexOf(activeTab);
-  const step = e.deltaY > 0 ? 1 : -1;
-  const next = TAB_ORDER[(idx + step + TAB_ORDER.length) % TAB_ORDER.length];
-  switchTab(next);
+  stepTab(e.deltaY > 0 ? 1 : -1);
 }
-const xHead = document.querySelector('.x-head');
-if (xHead) xHead.addEventListener('wheel', handleTabWheel, { passive: false });
+document.querySelector('.tabs').addEventListener('wheel', handleTabWheel, { passive: false });
+function stepTab(step) {
+  switchTab(TAB_ORDER[(TAB_ORDER.indexOf(activeTab) + step + TAB_ORDER.length) % TAB_ORDER.length]);
+}
+document.getElementById('page-prev').addEventListener('click', () => stepTab(-1));
+document.getElementById('page-next').addEventListener('click', () => stepTab(1));
+const QUICK_TABS = { 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-notifs': 'notifs', 'quick-shelf': 'tools', 'btn-settings': 'settings', 'home-clock-card': 'day' };
+Object.entries(QUICK_TABS).forEach(([id, tab]) => document.getElementById(id).addEventListener('click', () => switchTab(tab)));
 pillBar.addEventListener('wheel', handleTabWheel, { passive: false });
 
-function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400) {
-  activeMicroBanner = { title, sub, mood };
+function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400, icon = null) {
+  activeMicroBanner = { title, sub, mood, icon };
   clearTimeout(microBannerTimer);
   microBannerTimer = setTimeout(() => {
     activeMicroBanner = null;
@@ -441,6 +544,13 @@ function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400) {
 }
 
 function renderHardwareDots(status) {
+  const battery = document.getElementById('head-battery');
+  const pct = status && status.hasBattery ? status.batteryPct : null;
+  battery.classList.toggle('hidden', typeof pct !== 'number');
+  battery.classList.toggle('charging', Boolean(status && status.charging));
+  battery.classList.toggle('low', typeof pct === 'number' && pct <= 20);
+  battery.style.setProperty('--pct', `${pct || 0}%`);
+  battery.title = `Bateria ${pct}%`;
   const enabled = appState.hardwareIndicators !== false;
   const showCam = enabled && Boolean(status && status.camActive);
   const showMic = enabled && Boolean(status && status.micActive);
@@ -502,6 +612,11 @@ function renderNotifications() {
       `;
       card.querySelector('.notif-title').textContent = n.title || '';
       card.querySelector('.notif-body').textContent = n.body || '';
+      if (appState.notifHideContent === true) {
+        card.classList.add('masked');
+        card.title = 'Clique para ver';
+        card.addEventListener('click', () => card.classList.remove('masked'));
+      }
       card.querySelector('button').addEventListener('click', async () => {
         appState = await api.toggleMuteApp(n.app);
         notifications = notifications.filter((x) => x.app !== n.app);
@@ -642,6 +757,7 @@ async function pollMedia() {
       artistEl.textContent = 'Spotify, YouTube ou Apple Music';
     }
     renderPlayButtons(Boolean(info && info.title && info.isPlaying));
+    onMediaInfo(info);
     refreshPillSummary();
   } catch {}
 }
@@ -654,8 +770,6 @@ function mediaControl(action) {
 document.querySelectorAll('[data-media]').forEach((b) =>
   b.addEventListener('click', () => mediaControl(b.dataset.media))
 );
-document.getElementById('btn-home-agents').addEventListener('click', () => switchTab('agents'));
-setInterval(() => refreshPillSummary(), 15000); // keeps the idle clock fresh
 
 document.getElementById('btn-media-prev').addEventListener('click', () => api.mediaControl('prev'));
 document.getElementById('btn-media-play').addEventListener('click', () => mediaControl('playpause'));
@@ -664,9 +778,15 @@ document.getElementById('btn-media-next').addEventListener('click', () => api.me
 // --- TAB 3: FOCUS & WATER ---
 function renderFocusAndWater() {
   document.getElementById('focus-timer').textContent = formatTime(focusSeconds);
-  const total = (appState.focusMinutes || 25) * 60;
-  const ring = document.getElementById('focus-ring');
-  if (ring) ring.style.strokeDashoffset = String(169.6 * (1 - focusSeconds / total));
+  document.getElementById('focus-label').textContent = focusKind === 'pausa' ? 'Pausa' : 'Foco';
+  // One block = 5 minutes; the block being used up fades out
+  document.querySelectorAll('#focus-bar button').forEach((block, i) => {
+    block.style.setProperty('--on', String(Math.max(0, Math.min(1, focusSeconds / 300 - i))));
+  });
+  document.getElementById('sel-break').value = String(appState.breakMinutes || 5);
+  document.getElementById('quick-focus-text').textContent = focusRunning ? formatTime(focusSeconds) : '';
+  document.getElementById('quick-focus').classList.toggle('on', focusRunning);
+  document.getElementById('quick-water-text').textContent = `${appState.waterToday || 0}/${appState.waterGoal || 8}`;
   const dots = document.getElementById('water-dots');
   if (dots) {
     const goal = appState.waterGoal || 8;
@@ -678,6 +798,7 @@ function renderFocusAndWater() {
       dots.appendChild(d);
     }
   }
+  document.getElementById('btn-focus-reset').classList.toggle('hidden', !focusRunning && focusSeconds === focusTotal);
   document.getElementById('btn-focus-toggle').textContent = focusRunning ? 'Pausar' : 'Iniciar';
   document.getElementById('water-today').textContent = String(appState.waterToday || 0);
   document.getElementById('water-goal').textContent = String(appState.waterGoal || 8);
@@ -685,45 +806,92 @@ function renderFocusAndWater() {
   document.getElementById('inp-water-min').value = String(appState.waterIntervalMin || 45);
 }
 
-document.getElementById('btn-focus-toggle').addEventListener('click', () => {
-  if (focusRunning) {
-    clearInterval(focusInterval);
-    focusRunning = false;
-  } else {
-    focusRunning = true;
-    focusInterval = setInterval(() => {
-      focusSeconds -= 1;
-      if (focusSeconds <= 0) {
-        clearInterval(focusInterval);
-        focusRunning = false;
-        focusSeconds = (appState.focusMinutes || 25) * 60;
-        setExpanded(true);
-        switchTab('focus');
-        setMood('happy', 3000);
-        showToast('Ciclo de foco concluído! Faça uma pausa rápida.');
-      }
-      renderFocusAndWater();
-      refreshPillSummary();
-    }, 1000);
+// Counts against the clock, so a sleeping computer doesn't stretch the timer
+function startFocus(kind = focusKind, minutes = null) {
+  clearInterval(focusInterval);
+  if (minutes || kind !== focusKind) {
+    focusKind = kind;
+    focusTotal = (minutes || (kind === 'pausa' ? appState.breakMinutes || 5 : appState.focusMinutes || 25)) * 60;
+    focusSeconds = focusTotal;
   }
+  focusEndsAt = Date.now() + focusSeconds * 1000;
+  focusRunning = true;
+  focusInterval = setInterval(() => {
+    focusSeconds = Math.max(0, Math.round((focusEndsAt - Date.now()) / 1000));
+    if (focusSeconds === 0) finishFocus();
+    renderFocusAndWater();
+    refreshPillSummary();
+  }, 1000);
   renderFocusAndWater();
   refreshPillSummary();
-});
+}
 
-document.getElementById('btn-focus-reset').addEventListener('click', () => {
+function resetFocus() {
   clearInterval(focusInterval);
   focusRunning = false;
-  focusSeconds = (appState.focusMinutes || 25) * 60;
+  focusKind = 'foco';
+  focusTotal = focusSeconds = (appState.focusMinutes || 25) * 60;
+  renderFocusAndWater();
+  refreshPillSummary();
+}
+
+function finishFocus() {
+  const ended = focusKind;
+  resetFocus();
+  playNotifChime();
+  if (ended === 'foco') {
+    showSign({
+      text: 'Hora da pausa!',
+      mood: 'happy',
+      actions: [{ label: `Pausa de ${appState.breakMinutes || 5} min`, primary: true, run: () => startFocus('pausa') }, { label: 'Agora não' }]
+    });
+  } else {
+    showSign({ text: 'Pausa encerrada. Bora voltar?', mood: 'happy', actions: [{ label: 'Voltar ao foco', primary: true, run: () => startFocus('foco') }, { label: 'Agora não' }] });
+  }
+}
+
+document.getElementById('btn-focus-toggle').addEventListener('click', () => {
+  if (!focusRunning) {
+    startFocus();
+    return;
+  }
+  clearInterval(focusInterval);
+  focusRunning = false;
   renderFocusAndWater();
   refreshPillSummary();
 });
+document.getElementById('btn-focus-reset').addEventListener('click', resetFocus);
 
-document.getElementById('btn-water-add').addEventListener('click', async () => {
+const focusBar = document.getElementById('focus-bar');
+for (let i = 1; i <= 12; i++) {
+  const block = document.createElement('button');
+  block.title = `${i * 5} minutos`;
+  block.setAttribute('aria-label', block.title);
+  block.addEventListener('click', async () => {
+    if (focusRunning) return showToast('Pause ou zere para mudar o tempo.');
+    appState = await api.updateState({ focusMinutes: i * 5 });
+    resetFocus();
+  });
+  focusBar.appendChild(block);
+}
+document.getElementById('sel-break').addEventListener('change', async (e) => {
+  appState = await api.updateState({ breakMinutes: Number(e.target.value) });
+});
+
+async function drinkWater() {
+  appState = await api.incrementWater(1);
+  renderFocusAndWater();
+  setMood('water', 1600);
+}
+
+async function drinkFromButton() {
   appState = await api.incrementWater(1);
   renderFocusAndWater();
   setMood('water', 1600);
   showToast(`Boa! ${appState.waterToday}/${appState.waterGoal} copos hoje.`);
-});
+}
+document.getElementById('btn-water-add').addEventListener('click', drinkFromButton);
+document.getElementById('quick-water').addEventListener('click', drinkFromButton);
 
 document.getElementById('btn-water-sub').addEventListener('click', async () => {
   appState = await api.incrementWater(-1);
@@ -734,17 +902,15 @@ function setupWaterReminder() {
   clearInterval(waterInterval);
   if (appState.waterEnabled === false) return;
   const mins = Math.max(5, Number(appState.waterIntervalMin || 45));
-  // Just a message in the pill; the island only opens if you click it
   waterInterval = setInterval(() => {
-    activeGreeting = { title: '💧 Hora de beber água', sub: `${appState.waterToday || 0} de ${appState.waterGoal || 8} copos` };
-    clearTimeout(greetingTimer);
-    greetingTimer = setTimeout(() => {
-      activeGreeting = null;
-      refreshPillSummary();
-    }, 8000);
-    api.wakeIsland();
-    refreshPillSummary();
-    setMood('water', 8000);
+    if (isQuiet()) return;
+    showSign({
+      key: 'water',
+      text: `Hora de beber água (${appState.waterToday || 0} de ${appState.waterGoal || 8})`,
+      mood: 'water',
+      ttl: 40000,
+      actions: [{ label: 'Bebi', primary: true, run: drinkWater }, { label: 'Depois' }]
+    });
   }, mins * 60 * 1000);
 }
 
@@ -940,6 +1106,7 @@ function handleDroppedFile(file) {
   } else {
     lanRow.classList.add('hidden');
   }
+  fitIslandHeight();
 }
 
 async function renderFileHistory(latestPath = null) {
@@ -967,6 +1134,7 @@ async function renderFileHistory(latestPath = null) {
 let dragCounter = 0;
 window.addEventListener('dragenter', (e) => {
   e.preventDefault();
+  if (draggingFromShelf) return;
   dragCounter++;
   island.classList.add('drag-active');
   document.getElementById('dropzone').classList.add('over');
@@ -988,9 +1156,11 @@ window.addEventListener('drop', (e) => {
   dragCounter = 0;
   island.classList.remove('drag-active');
   document.getElementById('dropzone').classList.remove('over');
+  if (draggingFromShelf) return; // dropped back on Tiggo: nothing to do
   switchTab('files');
-  const file = e.dataTransfer?.files?.[0];
-  if (file) handleDroppedFile(file);
+  const files = [...(e.dataTransfer?.files || [])];
+  if (files.length) addFilesToShelf(files);
+  if (files.length === 1) handleDroppedFile(files[0]);
 });
 
 // --- TAB 6: LAN SYNC (WINDOWS <-> MAC) ---
@@ -1068,6 +1238,34 @@ document.getElementById('btn-lan-wave').addEventListener('click', async () => {
   }
 });
 
+// --- Updates (same model as Nuvra Dock) ---
+function renderUpdate(st) {
+  if (!st) return;
+  const el = document.getElementById('update-text');
+  let text = `Versão ${st.current}`;
+  if (st.state === 'checking') text += ' · procurando...';
+  else if (st.state === 'downloading') text += ` · baixando ${st.latest}...`;
+  else if (st.state === 'installing') text += ` · instalando ${st.latest}...`;
+  else if (st.error) text += ` · ${st.error}`;
+  else if (st.available && !st.canInstall) text += ` · ${st.latest} disponível no GitHub`;
+  else if (st.available) text += ` · ${st.latest} disponível`;
+  else if (st.lastCheck) text += ' · em dia';
+  el.textContent = text;
+  el.title = st.url || '';
+}
+document.getElementById('chk-auto-update').addEventListener('change', async (e) => {
+  appState = await api.updateState({ autoUpdate: e.target.checked });
+});
+document.getElementById('btn-update-check').addEventListener('click', async () => {
+  renderUpdate(await api.checkForUpdate());
+});
+api.onEvent('update:status', renderUpdate);
+api.onEvent('update:installing', ({ version }) => {
+  activeGreeting = { title: '⬆️ Atualizando o Tiggo', sub: `versão ${version}, já volto` };
+  clearTimeout(greetingTimer);
+  refreshPillSummary();
+});
+
 // --- Subscribe to Main Process events ---
 api.onEvent('agent:permission', (req) => {
   pendingPermissions = [req, ...pendingPermissions.filter((p) => p.id !== req.id)];
@@ -1120,7 +1318,7 @@ api.onEvent('clipboard:updated', (history) => {
 
 api.onEvent('clipboard:preview', ({ text }) => {
   if (!text || appState.clipboardPreview === false) return;
-  showMicroBanner('📋 Copiado', text.slice(0, 56), 'happy', 2400);
+  showMicroBanner('Copiado', text.slice(0, 56), 'happy', 2400, 'copy');
 });
 
 api.onEvent('hardware:status', (status) => {
@@ -1133,6 +1331,22 @@ api.onEvent('system:micro-alert', ({ title, sub, kind }) => {
   showMicroBanner(title, sub || '', mood, kind === 'battery' ? 4200 : 2300);
 });
 
+function applyNotifAccess(info) {
+  const needs = info && info.state === 'permission';
+  const sub = document.getElementById('notif-empty-sub');
+  const btn = document.getElementById('btn-notif-access');
+  if (!sub || !btn) return;
+  btn.classList.toggle('hidden', !needs);
+  sub.textContent = needs
+    ? 'No Mac, o Tiggo precisa de Acesso Total ao Disco para ler os avisos. Abra os Ajustes, ative o Tiggo e reabra o app.'
+    : info && info.state === 'unreadable'
+      ? 'O Tiggo não conseguiu ler os avisos do Windows neste computador.'
+      : 'WhatsApp, e-mail, Discord, Telegram e outros avisos do sistema aparecem aqui e na ilha.';
+}
+document.getElementById('btn-notif-access').addEventListener('click', () => api.openNotifAccessSettings());
+api.getNotifAccess().then(applyNotifAccess).catch(() => {});
+api.onEvent('notif:access', applyNotifAccess);
+
 api.onEvent('notif:seed', (items) => {
   notifications = Array.isArray(items) ? items : [];
   renderNotifications();
@@ -1143,21 +1357,37 @@ api.onEvent('notif:new', (item) => {
   if (!expanded || activeTab !== 'notifs') {
     unreadNotifs += 1;
   }
+  if (item.quiet) {
+    renderNotifications();
+    return;
+  }
   activeNotifBanner = item;
   playNotifChime();
   clearTimeout(notifBannerTimer);
   notifBannerTimer = setTimeout(() => {
     activeNotifBanner = null;
     refreshPillSummary();
-  }, 6500);
+  }, NOTIF_MS[appState.notifDuration] || NOTIF_MS.normal);
   renderNotifications();
+});
+
+api.onEvent('game:state', (st) => {
+  gaming = st.gaming;
+  if (gaming) return;
+  pollMedia();
+  if (st.held > 0) showMicroBanner(st.held === 1 ? '1 aviso durante o jogo' : `${st.held} avisos durante o jogo`, '', 'happy', 6000, 'bell');
 });
 
 api.onEvent('island:mode', ({ mode, reason }) => {
   expanded = mode === 'expanded';
   island.classList.toggle('peek', mode === 'peek');
   island.classList.toggle('collapsed', mode === 'compact');
-  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0) {
+  island.classList.toggle('sign-mode', mode === 'sign');
+  island.classList.toggle('hello-mode', mode === 'hello');
+  if (mode === 'hello') writeHello();
+  if (expanded && reason === 'hover-open') jumpToWaiting();
+  onIslandMode(mode);
+  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0 && appState.openMode === 'click') {
     triggerRandomGreeting();
   }
   if (expanded && activeTab === 'notifs') {
@@ -1166,7 +1396,8 @@ api.onEvent('island:mode', ({ mode, reason }) => {
   }
 });
 
-api.onEvent('shortcut:toggle', ({ expanded: next }) => {
+api.onEvent('shortcut:toggle', ({ expanded: next, focusCommand }) => {
+  if (focusCommand) focusCommandBox();
   expanded = Boolean(next);
   island.classList.toggle('collapsed', !expanded);
   if (expanded && activeTab === 'notifs') {
@@ -1178,7 +1409,7 @@ api.onEvent('shortcut:toggle', ({ expanded: next }) => {
 // --- Bootstrap ---
 async function init() {
   appState = await api.getState();
-  focusSeconds = (appState.focusMinutes || 25) * 60;
+  focusTotal = focusSeconds = (appState.focusMinutes || 25) * 60;
   applyCoat(appState.tiggoCoat || 'white');
   document.getElementById('chk-autohide').checked = appState.autoHide !== false;
   document.getElementById('chk-autostart').checked = appState.launchAtLogin !== false;
@@ -1200,9 +1431,11 @@ async function init() {
   renderFileHistory();
   renderLanPeers();
   setupWaterReminder();
+  await initDaily();
   applyHomeCards();
+  document.getElementById('chk-auto-update').checked = appState.autoUpdate !== false;
+  renderUpdate(await api.getUpdateStatus());
   pollMedia();
-  setInterval(pollMedia, 5000);
+  setInterval(() => { if (!gaming) pollMedia(); }, 5000);
 }
-
-init();
+// init() is called at the end of daily.js, once both files are loaded

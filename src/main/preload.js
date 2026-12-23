@@ -7,13 +7,18 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   setAutoHide: (enabled) => ipcRenderer.invoke('island:set-autohide', enabled),
   setIslandHeight: (height) => ipcRenderer.invoke('island:set-height', height),
   wakeIsland: () => ipcRenderer.invoke('island:wake'),
-  setPillWide: (wide) => ipcRenderer.invoke('island:set-wide', Boolean(wide)),
+  sayHello: () => ipcRenderer.invoke('island:hello'),
+  setPillSize: (size) => ipcRenderer.invoke('island:set-pill-size', String(size)),
   setAutoStart: (enabled) => ipcRenderer.invoke('system:set-autostart', enabled),
   createDesktopShortcut: () => ipcRenderer.invoke('system:create-shortcut'),
   quitApp: () => ipcRenderer.invoke('app:quit'),
   hideIsland: () => ipcRenderer.invoke('island:hide'),
+  getNotifAccess: () => ipcRenderer.invoke('notif:access'),
+  openNotifAccessSettings: () => ipcRenderer.invoke('notif:open-access-settings'),
   getState: () => ipcRenderer.invoke('store:get'),
   updateState: (partial) => ipcRenderer.invoke('store:update', partial),
+  getUpdateStatus: () => ipcRenderer.invoke('update:status'),
+  checkForUpdate: () => ipcRenderer.invoke('update:check'),
   incrementWater: (delta) => ipcRenderer.invoke('water:increment', delta),
 
   // Media
@@ -54,6 +59,47 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   simulateNotification: () => ipcRenderer.invoke('notif:simulate'),
   toggleMuteApp: (appName) => ipcRenderer.invoke('notif:toggle-mute', appName),
 
+  // Commands, reminders and the cat's sign
+  runCommand: (text) => ipcRenderer.invoke('command:run', text),
+  previewCommand: (text) => ipcRenderer.invoke('command:preview', text),
+  dictate: () => ipcRenderer.invoke('command:dictate'),
+  showSign: (show) => ipcRenderer.invoke('island:sign', Boolean(show)),
+  getReminders: () => ipcRenderer.invoke('reminders:list'),
+  addReminder: (item) => ipcRenderer.invoke('reminders:add', item),
+  removeReminder: (id) => ipcRenderer.invoke('reminders:remove', id),
+
+  // Volume, album art, seek
+  getVolume: () => ipcRenderer.invoke('volume:get'),
+  setVolume: (level) => ipcRenderer.invoke('volume:set', level),
+  setMuted: (on) => ipcRenderer.invoke('volume:mute', on),
+  getAlbumArt: () => ipcRenderer.invoke('media:art'),
+  seekMedia: (seconds) => ipcRenderer.invoke('media:seek', seconds),
+
+  // Weather & agenda
+  searchCity: (name) => ipcRenderer.invoke('weather:search', name),
+  setCity: (city) => ipcRenderer.invoke('weather:set-city', city),
+  getWeather: () => ipcRenderer.invoke('weather:get'),
+  getAgenda: (force) => ipcRenderer.invoke('agenda:get', force),
+  addAgenda: (url) => ipcRenderer.invoke('agenda:add', url),
+  removeAgenda: (url) => ipcRenderer.invoke('agenda:remove', url),
+
+  // File shelf & screenshots
+  getShelf: () => ipcRenderer.invoke('shelf:list'),
+  addToShelf: (paths) => ipcRenderer.invoke('shelf:add', paths),
+  removeFromShelf: (id) => ipcRenderer.invoke('shelf:remove', id),
+  clearShelf: () => ipcRenderer.invoke('shelf:clear'),
+  openShelfItem: (id) => ipcRenderer.invoke('shelf:open', id),
+  revealShelfItem: (id) => ipcRenderer.invoke('shelf:reveal', id),
+  dragShelfItem: (id) => ipcRenderer.send('shelf:drag', id),
+  takeScreenshot: () => ipcRenderer.invoke('screenshot:take'),
+
+  // AI with the person's own key (the key itself never comes back to the window)
+  getAiStatus: () => ipcRenderer.invoke('ai:status'),
+  setAiKey: (key) => ipcRenderer.invoke('ai:set-key', key),
+  getAiModels: () => ipcRenderer.invoke('ai:models'),
+  setAiModel: (model) => ipcRenderer.invoke('ai:set-model', model),
+  resetAi: () => ipcRenderer.invoke('ai:reset'),
+
   // Hardware privacy & system status
   getHardwareStatus: () => ipcRenderer.invoke('system:hardware-status'),
 
@@ -71,10 +117,19 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
       'hardware:status',
       'system:micro-alert',
       'notif:new',
+      'game:state',
       'notif:seed',
+      'notif:access',
       'island:mode',
       'shortcut:voice',
-      'shortcut:toggle'
+      'shortcut:toggle',
+      'update:status',
+      'update:installing',
+      'reminder:due',
+      'reminders:updated',
+      'agenda:soon',
+      'shelf:updated',
+      'toast'
     ];
     if (!allowed.includes(channel)) return () => {};
     const listener = (_event, data) => handler(data);

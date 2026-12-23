@@ -34,6 +34,11 @@ function defaultState() {
     mutedApps: [],
     autoCollapseOnBlur: true,
     autoHide: true,
+    sayHello: true,
+    helloName: '', // only what the person types in Ajustes
+    lastVersion: '',
+    hideInGames: true, // full-screen game: disappear and hold the alerts
+    openMode: 'hover', // 'hover' (rest the mouse on it) | 'click' | 'shortcut'
     tiggoCoat: 'white',
     notifSound: true,
     autoSyncClipboard: false,
@@ -43,6 +48,20 @@ function defaultState() {
     homeAgents: true,
     clipboardPreview: true,
     hardwareIndicators: true,
+    autoUpdate: true,
+    homeCommand: true,
+    homeWeather: true,
+    homeAgenda: true,
+    notifHideContent: false,
+    notifDuration: 'normal',
+    quietUntil: 0, // 0 = off, -1 = until turned off, else a timestamp
+    agendaAlert: true,
+    aiProvider: 'claude',
+    aiModels: {},
+    weatherCity: null,
+    agendas: [],
+    reminders: [],
+    shelf: [],
     clipboardHistory: []
   };
 }
@@ -52,9 +71,11 @@ function defaultState() {
 const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
-  'autoCollapseOnBlur', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
+  'autoCollapseOnBlur', 'openMode', 'hideInGames', 'sayHello', 'helloName', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
   'homeMedia', 'homeFocus', 'homeWater', 'homeAgents',
-  'clipboardPreview', 'hardwareIndicators'
+  'clipboardPreview', 'hardwareIndicators', 'autoUpdate',
+  'homeCommand', 'homeWeather', 'homeAgenda', 'notifHideContent', 'notifDuration', 'quietUntil',
+  'agendaAlert', 'aiProvider'
 ]);
 
 function pickRendererKeys(partial) {
