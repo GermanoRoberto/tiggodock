@@ -1312,7 +1312,9 @@ function applyNotifAccess(info) {
   btn.classList.toggle('hidden', !needs);
   sub.textContent = needs
     ? 'No Mac, o Tiggo precisa de Acesso Total ao Disco para ler os avisos. Abra os Ajustes, ative o Tiggo e reabra o app.'
-    : 'WhatsApp, e-mail, Discord, Telegram e outros avisos do sistema aparecem aqui e na ilha.';
+    : info && info.state === 'unreadable'
+      ? 'O Tiggo não conseguiu ler os avisos do Windows neste computador.'
+      : 'WhatsApp, e-mail, Discord, Telegram e outros avisos do sistema aparecem aqui e na ilha.';
 }
 document.getElementById('btn-notif-access').addEventListener('click', () => api.openNotifAccessSettings());
 api.getNotifAccess().then(applyNotifAccess).catch(() => {});

@@ -25,13 +25,13 @@ const {
   sendMediaKey,
   pasteToActiveApp,
   stripWindowsCaption,
-  readWindowsNotifications,
   createDesktopShortcut,
   getHardwareStatus,
   unpackedPath,
   stopPowerShellHost
 } = require('./os-adapter');
 const { readMacNotifications } = require('./mac-notifications');
+const { readWindowsNotifications } = require('./win-notifications');
 const { convertDataFile, saveBase64ConvertedFile } = require('./converter');
 const { Updater } = require('./updater');
 const { parseCommand, calc, matchApp, describeDuration, strip } = require('./commands');
@@ -503,7 +503,7 @@ function pushNotification(item, isLive = true) {
   }
 }
 
-let notifAccess = 'ok'; // macOS: 'permission' until Tiggo gets Full Disk Access
+let notifAccess = 'ok'; // macOS: 'permission' until Tiggo gets Full Disk Access. Windows: 'unreadable' when the history can't be read
 
 function readSystemNotifications(sinceId, limit) {
   if (process.platform === 'darwin') return readMacNotifications(sinceId, limit);
@@ -521,7 +521,7 @@ async function pollWindowsNotifications() {
   const st = store.getAll();
   if (st.notificationsEnabled === false) return;
 
-  // Guard: never run two Python readers at once if one is slow
+  // Guard: never run two readers at once if one is slow
   notifPolling = true;
   let res;
   try {
@@ -529,7 +529,7 @@ async function pollWindowsNotifications() {
   } finally {
     notifPolling = false;
   }
-  if (process.platform === 'darwin') setNotifAccess(res.error === 'permission' ? 'permission' : 'ok');
+  if (res.error !== 'busy') setNotifAccess(['permission', 'unreadable'].includes(res.error) ? res.error : 'ok');
   if (!res.ok || !Array.isArray(res.items)) return;
 
   if (!notifSeeded) {

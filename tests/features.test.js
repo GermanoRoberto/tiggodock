@@ -13,6 +13,7 @@ const { LocalStore } = require('../src/main/store');
 const { parsePmset, parseLine } = require('../src/main/mac-hardware');
 const { parseVolume, toDataUrl, parseAppleData } = require('../src/main/system-control');
 const { parseProgress } = require('../src/main/os-adapter');
+const { readWindowsNotifications } = require('../src/main/win-notifications');
 
 const HOUR = 3600000;
 const MIN = 60000;
@@ -217,6 +218,28 @@ function testParsers() {
   assert.strictEqual(parseAppleData(`«data tdta${jpeg.toString('hex').toUpperCase()}»`).length, jpeg.length);
 }
 
+async function testWindowsNotifications(dir) {
+  let DatabaseSync;
+  try { ({ DatabaseSync } = require('node:sqlite')); } catch { return console.log('- Windows notifications skipped (this Node has no SQLite)'); }
+  const file = path.join(dir, 'wpn.db');
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE NotificationHandler (RecordId INTEGER, PrimaryId TEXT); CREATE TABLE Notification (Id INTEGER, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INTEGER)');
+  db.exec("INSERT INTO NotificationHandler VALUES (1, '5319275A.51895FA4EA97F_cv1g1gvanyjgm!App'), (2, 'Chrome')");
+  const add = db.prepare("INSERT INTO Notification VALUES (?, ?, ?, ?, (1798000000000 + 11644473600000) * 10000)");
+  const toast = (...texts) => Buffer.from(`<toast><visual><binding template="ToastGeneric">${texts.map((t) => `<text id="1">${t}</text>`).join('')}<text/></binding></visual></toast>`);
+  add.run(1, 1, 'toast', toast('Ana &amp; Zé', 'Oi &#x1F431; &lt;3'));
+  add.run(2, 1, 'badge', toast('x'));
+  add.run(3, 2, 'toast', toast('Bia', 'Olá', 'web.whatsapp.com'));
+  db.close();
+  const { ok, items } = await readWindowsNotifications(0, 15, file);
+  assert.strictEqual(ok, true);
+  assert.deepStrictEqual(items.map((i) => [i.id, i.app, i.title, i.body]), [[1, 'WhatsApp', 'Ana & Zé', 'Oi 🐱 <3'], [3, 'WhatsApp Web', 'Bia', 'Olá — web.whatsapp.com']]);
+  assert.strictEqual(items[0].arrivalTime, 1798000000000);
+  assert.deepStrictEqual((await readWindowsNotifications(1, 15, file)).items.map((i) => i.id), [3]);
+  assert.strictEqual((await readWindowsNotifications(0, 15, path.join(dir, 'nada.db'))).error, 'unreadable');
+  console.log('✓ Windows notifications passed');
+}
+
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiggo-feat-'));
   try {
@@ -227,6 +250,7 @@ function testParsers() {
     testShelf(dir); console.log('✓ Shelf passed');
     await testAi(dir); console.log('✓ AI providers and key storage passed');
     testParsers(); console.log('✓ Weather, battery, volume and cover parsers passed');
+    await testWindowsNotifications(dir);
     console.log('\nALL FEATURE TESTS PASSED!');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

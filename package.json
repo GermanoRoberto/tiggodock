@@ -43,7 +43,6 @@
       "LICENSE"
     ],
     "asarUnpack": [
-      "src/main/win-notifications.py",
       "scripts/agent-hook.js",
       "scripts/claude-hook.js"
     ],

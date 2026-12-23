@@ -76,7 +76,7 @@ Pelos comandos de uma linha não aparece aviso. Se baixar pelo navegador:
 
 ## 🚀 Como rodar em desenvolvimento (Windows e Mac)
 
-Pré-requisito: **Node.js 20+** (e Python 3 no Windows para o leitor nativo de notificações).
+Pré-requisito: **Node.js 20+**.
 
 ```bash
 git clone https://github.com/GermanoRoberto/tiggodock.git

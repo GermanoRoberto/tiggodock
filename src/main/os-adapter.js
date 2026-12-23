@@ -392,18 +392,6 @@ $rgn = [TiggoWin]::CreateRoundRectRgn(0, 0, ${w} + 1, ${h} + 1, ${r}, ${r})
   return psHost.run(ps, { key: 'region', priority: true });
 }
 
-async function readWindowsNotifications(sinceId = 0, limit = 15) {
-  if (process.platform !== 'win32') return { ok: false, items: [] };
-  const scriptPath = unpackedPath(path.join(__dirname, 'win-notifications.py'));
-  const res = await execAsync('python', [scriptPath, String(sinceId), String(limit)], 4500);
-  if (!res.ok || !res.stdout) return { ok: false, items: [] };
-  try {
-    return JSON.parse(res.stdout);
-  } catch {
-    return { ok: false, items: [] };
-  }
-}
-
 async function createDesktopShortcut(appPath, execPath, isPackaged = false) {
   if (process.platform !== 'win32') {
     return { ok: false, error: 'Atalho automático disponível no Windows.' };
@@ -532,7 +520,6 @@ module.exports = {
   pasteToActiveApp,
   stripWindowsCaption,
   applyWindowsRoundRegion,
-  readWindowsNotifications,
   createDesktopShortcut,
   getHardwareStatus,
   parseHardwareStatus,
