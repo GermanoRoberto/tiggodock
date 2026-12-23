@@ -257,11 +257,14 @@ function formatTime(sec) {
 }
 
 // Pill grows when it has a message (alert, agent, music) so the text is not cut
+const SONG_INTRO_MS = 4500;
+let introducedSong = '';
+let introUntil = 0;
 let pillSize = '';
 function refreshPillSummary() {
   refreshPillContent();
   const text = `${pillTitle.textContent} ${pillSub.textContent}`.trim();
-  const size = island.classList.contains('clock') ? 'rest' : text.length > 22 ? 'wide' : 'normal';
+  const size = island.classList.contains('clock') && !island.classList.contains('playing') ? 'rest' : text.length > 22 ? 'wide' : 'normal';
   island.classList.toggle('wide', size === 'wide');
   if (size !== pillSize) {
     pillSize = size;
@@ -271,7 +274,7 @@ function refreshPillSummary() {
 
 function refreshPillContent() {
   renderHome();
-  island.classList.remove('clock');
+  island.classList.remove('clock', 'playing');
   const count = pendingPermissions.length + unreadNotifs;
   pillBadge.textContent = String(count);
   pillBadge.classList.toggle('hidden', count === 0);
@@ -335,11 +338,24 @@ function refreshPillContent() {
     return;
   }
 
-  if (currentMedia && currentMedia.title) {
-    setMood(currentMedia.isPlaying ? 'music' : 'idle');
-    pillTitle.textContent = currentMedia.title;
-    pillSub.textContent = currentMedia.artist || currentMedia.source || 'Tocando';
-    eqBars.classList.toggle('hidden', !currentMedia.isPlaying);
+  if (currentMedia && currentMedia.title && currentMedia.isPlaying) {
+    setMood('music');
+    eqBars.classList.remove('hidden');
+    // A new song introduces itself, then the clock comes back between the cover and the bars
+    const song = `${currentMedia.title}|${currentMedia.artist}`;
+    if (song !== introducedSong) {
+      introducedSong = song;
+      introUntil = Date.now() + SONG_INTRO_MS;
+      setTimeout(refreshPillSummary, SONG_INTRO_MS + 50);
+    }
+    if (Date.now() < introUntil) {
+      pillTitle.textContent = currentMedia.title;
+      pillSub.textContent = currentMedia.artist || currentMedia.source || 'Tocando';
+      return;
+    }
+    island.classList.add('clock', 'playing');
+    pillTitle.textContent = '';
+    pillSub.textContent = '';
     return;
   }
 
@@ -394,7 +410,7 @@ tickClock();
 const PEEK_EVERY_MS = 24000;
 const PEEK_FOR_MS = 5200;
 function peekCat() {
-  if (!island.classList.contains('clock') || !island.classList.contains('collapsed') || island.matches(':hover')) return;
+  if (!island.classList.contains('clock') || island.classList.contains('playing') || !island.classList.contains('collapsed') || island.matches(':hover')) return;
   island.classList.add('cat-peek');
   setTimeout(() => island.classList.remove('cat-peek'), PEEK_FOR_MS);
 }
@@ -1332,7 +1348,7 @@ api.onEvent('island:mode', ({ mode, reason }) => {
   island.classList.toggle('sign-mode', mode === 'sign');
   if (expanded && reason === 'hover-open') jumpToWaiting();
   onIslandMode(mode);
-  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0 && appState.openOnHover === false) {
+  if (mode === 'compact' && reason === 'hover' && !activeNotifBanner && pendingPermissions.length === 0 && appState.openMode === 'click') {
     triggerRandomGreeting();
   }
   if (expanded && activeTab === 'notifs') {

@@ -30,7 +30,7 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 4 pelagens (**Branquinho**, **Laranjinha/Tigrado**, **Pretinho**, **Cinza**) e som sutil opcional. |
 | **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
 | **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
-| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. |
+| **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. O notch ganha a cor da capa do que está tocando. |
 | **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
 | **🪧 Gato com plaquinha** | O gato aparece segurando o lembrete (água, pausa ou o que você pedir, como `tirar o bolo em 20 min`), com botão para adiar. |
 | **⌨️ Caixa de comandos** | Na tela inicial: abre programas, liga timer, faz conta (`1.200 + 15%`), muda volume e cria lembrete, sem IA. |
@@ -38,7 +38,7 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
 | **🗂️ Prateleira & Print** | Guarda arquivos na ilha para usar depois e tira print da tela. |
 | **✨ Pergunta à IA (opcional)** | Use a sua chave do Claude, OpenAI ou Gemini. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
-| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre ao passar o mouse e fecha sozinho (dá para desligar em Ajustes). |
+| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre quando o mouse para em cima e fecha sozinho; passar direto não abre. Com uma janela cheia na frente, encolhe para não atrapalhar as abas. Dá para mudar em Ajustes. |
 | **🏠 Tela inicial** | Música, relógio, clima e agenda em cartões, com uma fila de atalhos. Escolha em Ajustes o que aparece. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |

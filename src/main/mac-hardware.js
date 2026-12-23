@@ -1,11 +1,24 @@
 // macOS: Caps Lock, camera and microphone in use, and battery.
-// One small osascript process stays open and prints a line whenever it looks (every 2 s);
+// One small osascript process stays open and prints a line whenever it looks (about every second);
 // starting a new one for each check would cost far more CPU.
 const { spawn, execFile } = require('child_process');
 
 const JXA = `
 ObjC.import('AppKit');
 ObjC.import('AVFoundation');
+ObjC.import('CoreGraphics');
+// A normal window covering nearly all of the main screen (maximized or full screen)
+function topBusy() {
+  try {
+    const screen = $.CGDisplayBounds($.CGMainDisplayID()).size;
+    const list = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1 | 16, 0)));
+    return list.some((w) => {
+      const b = w.kCGWindowBounds;
+      return w.kCGWindowLayer === 0 && w.kCGWindowAlpha > 0 && b.X >= -2 && b.X < 8 && b.Y >= -2 && b.Y < 45 &&
+        b.Width >= screen.width * 0.97 && b.Height >= screen.height * 0.8;
+    });
+  } catch (e) { return false; }
+}
 function busy(type) {
   try {
     const list = $.AVCaptureDevice.devicesWithMediaType(type);
@@ -18,10 +31,11 @@ while (true) {
   const line = JSON.stringify({
     caps: (Number($.NSEvent.modifierFlags) & 65536) !== 0,
     cam: busy($('vide')),
-    mic: busy($('soun'))
+    mic: busy($('soun')),
+    full: topBusy()
   }) + '\\n';
   out.writeData($(line).dataUsingEncoding($.NSUTF8StringEncoding));
-  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(2));
+  $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(1.2));
 }
 `;
 
@@ -35,7 +49,7 @@ function parsePmset(text) {
 function parseLine(line) {
   try {
     const p = JSON.parse(line);
-    return { camActive: Boolean(p.cam), micActive: Boolean(p.mic), capsLock: Boolean(p.caps) };
+    return { camActive: Boolean(p.cam), micActive: Boolean(p.mic), capsLock: Boolean(p.caps), topBusy: Boolean(p.full) };
   } catch {
     return null;
   }

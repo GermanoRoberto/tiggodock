@@ -421,7 +421,50 @@ let artKey = '';
 let mediaAt = 0;
 let seeking = false;
 
+/** The strongest colour of a cover, bright enough to read on black; null when it has none. */
+function coverColor(img) {
+  const size = 32;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, 0, 0, size, size);
+  const { data } = ctx.getImageData(0, 0, size, size);
+  const hues = Array.from({ length: 24 }, () => ({ weight: 0, r: 0, g: 0, b: 0 }));
+  for (let i = 0; i < data.length; i += 4) {
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+    const max = Math.max(r, g, b);
+    const chroma = max - Math.min(r, g, b);
+    if (chroma < 36) continue; // greys, black and white say nothing about the cover
+    const h = max === r ? ((g - b) / chroma + 6) % 6 : max === g ? (b - r) / chroma + 2 : (r - g) / chroma + 4;
+    const slot = hues[Math.floor(h * 4) % 24];
+    slot.weight += chroma;
+    slot.r += r * chroma;
+    slot.g += g * chroma;
+    slot.b += b * chroma;
+  }
+  const best = hues.reduce((a, b) => (b.weight > a.weight ? b : a));
+  if (best.weight < size * size * 3) return null;
+  let rgb = [best.r, best.g, best.b].map((v) => v / best.weight);
+  // Lift dark colours, first by brightness and then towards white, until they read on black
+  const lift = 225 / Math.max(...rgb);
+  if (lift > 1) rgb = rgb.map((v) => v * lift);
+  const light = () => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+  while (light() < 105) rgb = rgb.map((v) => v + (255 - v) * 0.1);
+  return `rgb(${rgb.map(Math.round).join(', ')})`;
+}
+
+function setTint(color) {
+  if (color) island.style.setProperty('--tint', color);
+  else island.style.removeProperty('--tint'); // back to Tiggo's orange
+}
+
 function setArt(url) {
+  if (!url) setTint(null);
+  else {
+    const img = new Image();
+    img.onload = () => { if (document.querySelector('[data-art]').src === url) setTint(coverColor(img)); };
+    img.src = url;
+  }
   document.querySelectorAll('[data-art]').forEach((img) => {
     if (url) img.src = url;
     else img.removeAttribute('src');
@@ -584,6 +627,9 @@ document.querySelectorAll('[data-setting]').forEach((chk) =>
     if (chk.dataset.setting === 'notifHideContent') renderNotifications();
   })
 );
+$id('sel-open-mode').addEventListener('change', async (e) => {
+  appState = await api.updateState({ openMode: e.target.value });
+});
 $id('sel-notif-duration').addEventListener('change', async (e) => {
   appState = await api.updateState({ notifDuration: e.target.value });
 });
@@ -632,6 +678,7 @@ async function initDaily() {
     chk.checked = chk.dataset.setting === 'notifHideContent' ? v === true : v !== false;
   });
   $id('sel-notif-duration').value = appState.notifDuration || 'normal';
+  $id('sel-open-mode').value = appState.openMode || 'hover';
   renderQuiet();
   renderReminders(await api.getReminders());
   renderShelf(await api.getShelf());

@@ -34,7 +34,7 @@ function defaultState() {
     mutedApps: [],
     autoCollapseOnBlur: true,
     autoHide: true,
-    openOnHover: true,
+    openMode: 'hover', // 'hover' (rest the mouse on it) | 'click' | 'shortcut'
     tiggoCoat: 'white',
     notifSound: true,
     autoSyncClipboard: false,
@@ -67,7 +67,7 @@ function defaultState() {
 const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
-  'autoCollapseOnBlur', 'openOnHover', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
+  'autoCollapseOnBlur', 'openMode', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
   'homeMedia', 'homeFocus', 'homeWater', 'homeAgents',
   'clipboardPreview', 'hardwareIndicators', 'autoUpdate',
   'homeCommand', 'homeWeather', 'homeAgenda', 'notifHideContent', 'notifDuration', 'quietUntil',

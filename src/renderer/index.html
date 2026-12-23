@@ -63,6 +63,7 @@
 
       <!-- Resting notch: only the clock; now and then the cat takes its place -->
       <div class="rest" aria-hidden="true">
+        <img class="rest-art hidden" data-art alt="" />
         <span class="rest-mid">
           <span id="rest-clock" class="rest-clock"></span>
           <span id="rest-cat" class="rest-cat"></span>
@@ -77,7 +78,7 @@
         <span id="cam-dot" class="priv-dot cam hidden" title="Câmera em uso"></span>
         <span id="mic-dot" class="priv-dot mic hidden" title="Microfone em uso"></span>
         <div id="eq-bars" class="eq-bars hidden" aria-hidden="true">
-          <span></span><span></span><span></span>
+          <span></span><span></span><span></span><span></span><span></span>
         </div>
         <span id="pill-badge" class="pill-badge hidden">0</span>
         <span id="lan-dot" class="lan-dot" title="Status LAN (Windows ↔ Mac)"></span>
@@ -382,8 +383,8 @@
         <div class="group-label">Sistema</div>
         <div class="card list-card">
           <label class="row"><span>Indicadores câmera/mic e alertas (Caps, bateria)</span><input type="checkbox" class="switch" id="chk-hw-indicators" checked /></label>
-          <label class="row"><span>Abrir só de passar o mouse</span><input type="checkbox" class="switch" data-setting="openOnHover" checked /></label>
-          <label class="row"><span>Esconder no topo quando não estiver usando</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
+          <div class="row"><label for="sel-open-mode">Abrir o notch</label><select id="sel-open-mode" class="input select"><option value="hover">Ao parar o mouse em cima</option><option value="click">Só com clique</option><option value="shortcut">Só com o atalho</option></select></div>
+          <label class="row"><span>Encolher quando houver uma janela cheia</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
           <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
           <label class="row"><span>Atualizar sozinho quando sair versão nova</span><input type="checkbox" class="switch" id="chk-auto-update" checked /></label>
           <div class="row"><span id="update-text" class="muted">Versão --</span><button id="btn-update-check" class="btn ghost sm">Procurar</button></div>

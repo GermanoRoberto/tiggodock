@@ -228,7 +228,68 @@ async function openSystemDictation() {
   return { ok: true };
 }
 
+// ---------------------------------------------------------------- is a full window under the notch?
+const WINDOW_TYPES = `
+if (-not ('TiggoTop' -as [type])) {
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class TiggoTop {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct INFO { public int Size; public RECT Monitor; public RECT Work; public uint Flags; }
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
+  [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m, ref INFO i);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out int v, int n);
+  static bool OnPrimary(IntPtr h, out RECT screen) {
+    INFO i = new INFO(); i.Size = Marshal.SizeOf(typeof(INFO));
+    bool ok = GetMonitorInfo(MonitorFromWindow(h, 2), ref i);
+    screen = i.Monitor;
+    return ok && (i.Flags & 1) == 1;
+  }
+  static bool FullScreen(IntPtr h) {
+    RECT s, r;
+    if (h == IntPtr.Zero || !OnPrimary(h, out s) || !GetWindowRect(h, out r)) return false;
+    StringBuilder c = new StringBuilder(64); GetClassName(h, c, 64);
+    string n = c.ToString();
+    if (n == "Progman" || n == "WorkerW" || n.StartsWith("Shell_") || n == "XamlExplorerHostIslandWindow") return false;
+    return r.L <= s.L && r.T <= s.T && r.R >= s.R && r.B >= s.B;
+  }
+  public static bool Busy() {
+    if (FullScreen(GetForegroundWindow())) return true;
+    bool found = false;
+    EnumWindows(delegate(IntPtr h, IntPtr p) {
+      if (!IsWindowVisible(h) || IsIconic(h) || !IsZoomed(h)) return true;
+      int cloaked = 0; DwmGetWindowAttribute(h, 14, out cloaked, 4); // other desktops, suspended apps
+      RECT s;
+      if (cloaked != 0 || !OnPrimary(h, out s)) return true;
+      found = true;
+      return false;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+"@
+}
+`;
+
+/** Windows: true/false, or null when it could not be read. The Mac answer comes from mac-hardware.js. */
+async function isTopBusy() {
+  if (!isWin) return null;
+  const { stdout } = await psHost.run(`${WINDOW_TYPES}\n"$([TiggoTop]::Busy())"`, { key: 'top-busy', timeout: 8000 });
+  return /^true$/i.test(stdout || '') ? true : /^false$/i.test(stdout || '') ? false : null;
+}
+
 module.exports = {
+  isTopBusy,
   getVolume, setVolume, setMuted, parseVolume,
   getAlbumArt, seekMedia, toDataUrl, parseAppleData,
   listApps, launchApp, takeScreenshot, openSystemDictation

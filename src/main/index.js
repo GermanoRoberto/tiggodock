@@ -49,7 +49,7 @@ const systemControl = require('./system-control');
 const WINDOW_SIZE = { width: 600, height: 460 };
 // Island sizes in CSS px; must match styles.css (.island, .collapsed, .peek)
 const ISLAND_SIZE = {
-  peek: { width: 120, height: 6 },
+  peek: { width: 92, height: 9 },
   compact: { width: 232, height: 36 },
   compactRest: { width: 188, height: 36 },
   compactWide: { width: 420, height: 36 },
@@ -58,7 +58,8 @@ const ISLAND_SIZE = {
 };
 const HIT_MARGIN = 4;
 let pillSize = 'normal'; // 'rest' (only the clock) | 'normal' | 'wide'
-let hoverSince = 0;
+let topBusy = false; // a maximized or full-screen window sits under the notch
+let topBusyTimer = null;
 let leftSince = 0;
 let hoverArmed = true; // after closing, the mouse has to leave before it can open again
 let openedByHover = false;
@@ -150,6 +151,34 @@ function cursorOverIsland() {
   );
 }
 
+/** On the desktop the notch shows the clock; over a full window it shrinks to a thin pill, out of the way of tabs. */
+function shouldShrink() {
+  return topBusy && store.getAll().autoHide !== false;
+}
+
+function setTopBusy(busy) {
+  if (busy === null || busy === topBusy) return;
+  topBusy = busy;
+  if (!busy && islandMode === 'peek') setIslandMode('compact', 'desktop');
+}
+
+async function watchTopWindow() {
+  setTopBusy(await systemControl.isTopBusy().catch(() => null));
+  topBusyTimer = setTimeout(watchTopWindow, 900);
+}
+
+/**
+ * Whether the notch takes the mouse. While it rests, clicks go to whatever is behind it (browser tabs, menus),
+ * unless the person chose to open it with a click.
+ */
+function wantsMouse(over) {
+  if (!over) return false;
+  if (islandMode === 'expanded' || islandMode === 'sign') return true;
+  // An alert or a request on screen can always be clicked
+  if (Date.now() < alertHoldUntil || pendingAgentIds.size > 0) return true;
+  return store.getAll().openMode === 'click';
+}
+
 function setIslandMode(mode, reason = 'manual') {
   const next = ['peek', 'compact', 'sign', 'expanded'].includes(mode) ? mode : 'compact';
   const wasExpanded = isExpanded;
@@ -160,7 +189,7 @@ function setIslandMode(mode, reason = 'manual') {
     openedByHover = false;
     if (wasExpanded) hoverArmed = false;
   }
-  hoverSince = leftSince = 0;
+  leftSince = 0;
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.setAlwaysOnTop(true, 'screen-saver');
   if (reason === 'display') mainWindow.setBounds(getWindowBounds());
@@ -177,7 +206,7 @@ function setIslandMode(mode, reason = 'manual') {
     }
   } else {
     if (!mainWindow.isVisible()) mainWindow.showInactive();
-    setMouseInteractive(cursorOverIsland());
+    setMouseInteractive(wantsMouse(cursorOverIsland()));
   }
   mainWindow.webContents.send('island:mode', { mode: next, reason });
 }
@@ -212,7 +241,7 @@ function createTrayIcon() {
 }
 
 function createWindow() {
-  const initialMode = store && store.getAll().autoHide ? 'peek' : 'compact';
+  const initialMode = 'compact';
   islandMode = initialMode;
   const bounds = getWindowBounds();
   mainWindow = new BrowserWindow({
@@ -260,7 +289,7 @@ function createWindow() {
         .catch(() => {});
     }
     mouseInteractive = null;
-    setMouseInteractive(cursorOverIsland());
+    setMouseInteractive(wantsMouse(cursorOverIsland()));
     mainWindow.webContents.send('island:mode', { mode: islandMode, reason: 'init' });
   });
 
@@ -273,7 +302,7 @@ function createWindow() {
 
   mainWindow.on('blur', () => {
     if (store && store.getAll().autoCollapseOnBlur && isExpanded && !isPinned) {
-      const target = store.getAll().autoHide ? 'peek' : 'compact';
+      const target = shouldShrink() ? 'peek' : 'compact';
       setIslandMode(target, 'blur');
       return;
     }
@@ -1025,45 +1054,55 @@ function startUpdater() {
   updater.start();
 }
 
-const HOVER_OPEN_MS = 220;
+const REST_WAKE_MS = 240; // hidden -> clock
+const REST_OPEN_MS = 420; // clock -> open
 const HOVER_CLOSE_MS = 900;
-/** Opens the notch when the mouse rests on it and closes it after the mouse leaves. A click keeps it open. */
-function followHover(over, st) {
-  const now = Date.now();
-  if (!over) {
-    hoverSince = 0;
-    if (islandMode !== 'expanded') hoverArmed = true;
+const REST_TOLERANCE = 4; // px a hand moves while "still"
+let restPoint = { x: -1, y: -1 };
+let restSince = 0;
+
+/** How long the mouse has been still. Crossing the top of the screen never counts as stopping. */
+function restingFor(pt) {
+  if (Math.hypot(pt.x - restPoint.x, pt.y - restPoint.y) > REST_TOLERANCE) {
+    restPoint = pt;
+    restSince = Date.now();
   }
-  if (islandMode === 'compact' && over && hoverArmed && st.openOnHover !== false) {
-    if (!hoverSince) hoverSince = now;
-    else if (now - hoverSince >= HOVER_OPEN_MS) setIslandMode('expanded', 'hover-open');
+  return Date.now() - restSince;
+}
+
+/** Opens the notch when the mouse stops on it and closes it after the mouse leaves. A click inside keeps it open. */
+function followHover(over, rested, st) {
+  if (!over && islandMode !== 'expanded') hoverArmed = true;
+  if (islandMode === 'compact') {
+    if (over && hoverArmed && rested >= REST_OPEN_MS && (st.openMode || 'hover') === 'hover') setIslandMode('expanded', 'hover-open');
     return;
   }
   if (islandMode !== 'expanded' || !openedByHover || isPinned || over || pendingAgentIds.size > 0) {
     leftSince = 0;
     return;
   }
-  if (!leftSince) leftSince = now;
-  else if (now - leftSince >= HOVER_CLOSE_MS) setIslandMode('compact', 'hover-close');
+  if (!leftSince) leftSince = Date.now();
+  else if (Date.now() - leftSince >= HOVER_CLOSE_MS) setIslandMode('compact', 'hover-close');
 }
 
 function startHoverSensor() {
+  if (process.platform !== 'darwin') watchTopWindow(); // the Mac answer comes with its hardware status
   hoverTimer = setInterval(() => {
     if (!mainWindow || mainWindow.isDestroyed() || !store) return;
     // Transparent window: only the island itself takes clicks, the rest passes through
     const overIsland = cursorOverIsland();
     // Expanded too: a short panel must not leave a dead (click-blocking) area below it
-    setMouseInteractive(overIsland);
+    setMouseInteractive(wantsMouse(overIsland));
 
     const st = store.getAll();
-    followHover(overIsland, st);
-    if (st.autoHide === false) return;
+    const pt = screen.getCursorScreenPoint();
+    const rested = restingFor(pt);
+    followHover(overIsland, rested, st);
+    if (!shouldShrink()) return;
     if (islandMode === 'expanded') return;
 
-    const pt = screen.getCursorScreenPoint();
-    const { bounds } = screen.getPrimaryDisplay();
-    const centerX = bounds.x + bounds.width / 2;
-    const withinTopZone = pt.y <= bounds.y + 10 && Math.abs(pt.x - centerX) <= 155;
+    // Only the thin bar itself wakes it, and only when the mouse stops there: a tab just below stays reachable
+    const withinTopZone = overIsland && rested >= REST_WAKE_MS;
 
     if (islandMode === 'peek' && withinTopZone) {
       clearTimeout(hideDelayTimer);
@@ -1083,7 +1122,7 @@ function startHoverSensor() {
           hideDelayTimer = null;
           if (
             islandMode === 'compact' &&
-            store.getAll().autoHide !== false &&
+            shouldShrink() &&
             Date.now() >= alertHoldUntil &&
             pendingAgentIds.size === 0
           ) {
@@ -1201,6 +1240,7 @@ function handleHardwareChange(prev, next) {
 function startHardwareWatcher() {
   if (process.platform === 'darwin') {
     macHardware = new MacHardware((status) => {
+      setTopBusy(status.topBusy);
       if (store.getAll().hardwareIndicators !== false) onHardwareStatus(status);
     });
     macHardware.start();
@@ -1232,6 +1272,7 @@ app.on('will-quit', () => {
   if (notifTimer) clearInterval(notifTimer);
   if (clipboardTimer) clearInterval(clipboardTimer);
   if (hardwareTimer) clearInterval(hardwareTimer);
+  clearTimeout(topBusyTimer);
   if (hoverTimer) clearInterval(hoverTimer);
   if (hideDelayTimer) clearTimeout(hideDelayTimer);
   if (agendaTimer) clearInterval(agendaTimer);
