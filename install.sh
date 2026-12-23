@@ -13,7 +13,7 @@ case "$(uname -m)" in
 esac
 
 echo "Procurando a versão mais recente do Tiggo ($ARCH)..."
-JSON=$(curl -fsSL "${AUTH[@]}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases/latest")
+JSON=$(curl -fsSL ${AUTH[@]+"${AUTH[@]}"} -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases/latest")
 ASSET_URL=$(printf '%s' "$JSON" | /usr/bin/python3 -c "
 import json, sys
 d = json.load(sys.stdin)
@@ -21,12 +21,12 @@ for a in d.get('assets', []):
     if a['name'].endswith('-mac-$ARCH.dmg'):
         print(a['url']); break
 ")
-[ -n "$ASSET_URL" ] || { echo "DMG para $ARCH não encontrado no último release."; exit 1; }
+[ -n "$ASSET_URL" ] || { echo "A versão mais recente do Tiggo ainda não tem o arquivo para este Mac ($ARCH). Nada foi alterado. Tente de novo em alguns dias."; exit 1; }
 
 TMP=$(mktemp -d)
 trap 'hdiutil detach "$TMP/mnt" -quiet >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
 echo "Baixando..."
-curl -fL --progress-bar "${AUTH[@]}" -H "Accept: application/octet-stream" -o "$TMP/tiggo.dmg" "$ASSET_URL"
+curl -fL --progress-bar ${AUTH[@]+"${AUTH[@]}"} -H "Accept: application/octet-stream" -o "$TMP/tiggo.dmg" "$ASSET_URL"
 
 echo "Instalando em /Applications..."
 pkill -x Tiggo >/dev/null 2>&1 || true

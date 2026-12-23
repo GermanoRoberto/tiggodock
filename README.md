@@ -27,12 +27,12 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 
 | Módulo | O que faz |
 | :--- | :--- |
-| **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 4 pelagens (**Branquinho**, **Laranjinha/Tigrado**, **Pretinho**, **Cinza**) e som sutil opcional. |
+| **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 7 pelagens (**Frajola**, **Branco**, **Tricolor**, **Escaminha**, **Laranja**, **Preto**, **Cinza**) e som sutil opcional. |
 | **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
 | **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
 | **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. O notch ganha a cor da capa do que está tocando. |
 | **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
-| **🪧 Gato com plaquinha** | O gato aparece segurando o lembrete (água, pausa ou o que você pedir, como `tirar o bolo em 20 min`), com botão para adiar. Sete pelagens: frajola, branco, tricolor, escaminha, laranja, preto e cinza. |
+| **🪧 Gato com plaquinha** | O gato aparece segurando o lembrete (água, pausa ou o que você pedir, como `tirar o bolo em 20 min`), com botão para adiar. |
 | **⌨️ Caixa de comandos** | Na tela inicial: abre programas, liga timer, faz conta (`1.200 + 15%`), muda volume e cria lembrete, sem IA. |
 | **🌤️ Meu dia** | Clima da sua cidade e compromissos de hoje e amanhã por link iCal (Google, Outlook, Apple), com aviso 10 minutos antes. |
 | **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
@@ -63,7 +63,7 @@ curl -fsSL https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/insta
 
 Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.dmg` / `-arm64.dmg`.
 
-> Os comandos de uma linha só funcionam com o repositório **público**. Enquanto for privado, baixe pelo Releases logado no GitHub (ou use `gh release download --repo GermanoRoberto/tiggodock`).
+> **Mac:** a versão 1.2.0 saiu primeiro para Windows. O arquivo do Mac entra no mesmo Release depois de testado; até lá, o comando do Mac só avisa que ainda não está disponível.
 
 ### Primeira abertura (app ainda sem assinatura)
 

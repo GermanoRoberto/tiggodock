@@ -376,7 +376,7 @@ function applyLaunchAtLogin(enabled) {
     if (process.platform === 'win32') {
       const settings = app.isPackaged
         ? { openAtLogin }
-        : // Windows does not quote args in the Run entry: "TI Camilo" would split at the space
+        : // Windows does not quote args in the Run entry: a user folder with a space would split at the space
           { openAtLogin, path: process.execPath, args: [`"${app.getAppPath()}"`] };
       app.setLoginItemSettings(settings);
     } else if (process.platform === 'darwin') {
