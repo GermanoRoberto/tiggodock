@@ -87,10 +87,9 @@ function buildOutputPath(inputPath, targetExt) {
   const dir = path.dirname(inputPath);
   const base = path.basename(inputPath, path.extname(inputPath));
   const cleanExt = targetExt.replace(/^\./, '').toLowerCase();
+  // Never over a file that is already there (the original included)
   let candidate = path.join(dir, `${base}.${cleanExt}`);
-  if (candidate.toLowerCase() === inputPath.toLowerCase()) {
-    candidate = path.join(dir, `${base}_converted.${cleanExt}`);
-  }
+  for (let i = 1; fs.existsSync(candidate); i++) candidate = path.join(dir, `${base} (${i}).${cleanExt}`);
   return candidate;
 }
 

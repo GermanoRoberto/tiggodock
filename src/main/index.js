@@ -18,7 +18,7 @@ const {
   systemPreferences
 } = require('electron');
 
-const { LocalStore } = require('./store');
+const { LocalStore, looksLikeSecret } = require('./store');
 const { LanBridge } = require('./lan-bridge');
 const {
   getNowPlaying,
@@ -772,16 +772,19 @@ function registerIpc() {
 
   // LAN Sync (Windows <-> Mac)
   ipcMain.handle('lan:peers', () => lanBridge.getPeerSnapshot());
-  ipcMain.handle('lan:connect', (_e, { address, pin }) => lanBridge.connectToPeer(address, pin));
-  ipcMain.handle('lan:disconnect', (_e, address) => lanBridge.disconnectPeer(address));
+  ipcMain.handle('lan:set-enabled', (_e, enabled) => lanBridge.setLanEnabled(enabled));
+  ipcMain.handle('lan:pair-code', () => lanBridge.createPairCode());
+  ipcMain.handle('lan:connect', (_e, { address, code }) => lanBridge.connectToPeer(address, code));
+  ipcMain.handle('lan:disconnect', (_e, id) => lanBridge.disconnectPeer(id));
+  ipcMain.handle('lan:forget', (_e, id) => lanBridge.forgetPeer(String(id || '')));
   ipcMain.handle('lan:send-clipboard', (_e, text) => {
     const payload = text || clipboard.readText();
     return lanBridge.sendClipboardToPeers(payload);
   });
   ipcMain.handle('lan:wave', () => lanBridge.sendWaveToPeers());
-  ipcMain.handle('lan:send-file', (_e, { address, filePath }) =>
+  ipcMain.handle('lan:send-file', (_e, { id, filePath }) =>
     // sendFileToPeer only accepts peers that are connected and paired
-    lanBridge.sendFileToPeer(String(address || ''), String(filePath || ''))
+    lanBridge.sendFileToPeer(String(id || ''), String(filePath || ''))
   );
 }
 
@@ -898,8 +901,10 @@ async function runCommand(text) {
     }
     case 'unknown': {
       if (!ai.status().ready) return { type: 'error', message: 'Não conheço esse comando. Digite "ajuda", ou ligue a IA em Ajustes para perguntar qualquer coisa.' };
+      const { label } = ai.status();
+      sendToIsland('ai:thinking', { label });
       const res = await ai.ask(cmd.text);
-      return res.ok ? { type: 'answer', text: res.text, label: res.label } : { type: 'error', message: res.error };
+      return res.ok ? { type: 'answer', text: res.text, label: res.label } : { type: 'ai-error', message: res.error, label };
     }
     default:
       return cmd; // calc, help, empty, error, focus, water, stopwatch, weather, agenda
@@ -1002,7 +1007,12 @@ function registerDailyIpc() {
   ipcMain.handle('screenshot:take', () => captureScreen());
 
   ipcMain.handle('ai:status', () => ai.status());
-  ipcMain.handle('ai:set-key', (_e, key) => ai.setKey(key));
+  ipcMain.handle('ai:set-key', async (_e, key) => {
+    const res = await ai.setKey(key);
+    if (res.ok) store.forgetClipboardText(key);
+    sendToIsland('clipboard:updated', store.getAll().clipboardHistory);
+    return res;
+  });
   ipcMain.handle('ai:models', () => ai.models());
   ipcMain.handle('ai:set-model', (_e, model) => ai.setModel(model));
   ipcMain.handle('ai:reset', () => ai.reset());
@@ -1076,7 +1086,10 @@ if (!gotInstanceLock) {
 
 app.whenReady().then(async () => {
   if (!gotInstanceLock) return;
-  store = new LocalStore(app.getPath('userData'));
+  const vault = safeStorage.isEncryptionAvailable()
+    ? { seal: (t) => safeStorage.encryptString(t).toString('base64'), open: (b) => safeStorage.decryptString(Buffer.from(b, 'base64')) }
+    : null;
+  store = new LocalStore(app.getPath('userData'), vault);
   lanBridge = new LanBridge(store);
   writeHookToken(lanBridge.getHookToken());
 
@@ -1085,7 +1098,7 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('LAN Bridge start error:', err.message);
     if (err.code === 'EADDRINUSE') {
-      dialog.showErrorBox('Tiggo', 'A porta 3847 já está em uso (outro Tiggo aberto?). A sincronização LAN e o hook ficam desligados até fechar o outro.');
+      dialog.showErrorBox('Tiggo', 'A porta 3847 já está em uso (outro Tiggo aberto?). Os pedidos dos agentes ficam desligados até fechar o outro.');
     }
   }
 
@@ -1252,7 +1265,7 @@ function startClipboardWatcher() {
       if (!current || current === lastClipboardText) return;
       lastClipboardText = current;
       // Password managers mark secrets as "do not record"; never store or sync them
-      if (isSensitiveClipboard()) return;
+      if (isSensitiveClipboard() || looksLikeSecret(current)) return;
       const updated = store.addClipboardEntry(current, 'Local');
       if (mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('clipboard:updated', updated.clipboardHistory);

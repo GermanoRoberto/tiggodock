@@ -32,7 +32,7 @@ async function run() {
   try {
     // 1. Store persistence & water counter
     const storeA = new LocalStore(path.join(tmpDir, 'win'));
-    storeA.update({ deviceName: 'Windows-Test', port: 13847 });
+    storeA.update({ deviceName: 'Windows-Test', port: 13847, lanPort: 13857, lanEnabled: true });
     storeA.incrementWater(2);
     storeA.flush();
     const reloaded = new LocalStore(path.join(tmpDir, 'win'));
@@ -58,19 +58,18 @@ async function run() {
 
     // 3. LAN Bridge (Windows <-> Mac peer sync + remote permission approval + LAN AirDrop)
     const storeB = new LocalStore(path.join(tmpDir, 'mac'));
-    storeB.update({ deviceName: 'Mac-Test', port: 13849 });
-    const macPin = storeB.getAll().pairPin;
+    storeB.update({ deviceName: 'Mac-Test', port: 13849, lanPort: 13859, lanEnabled: true });
 
     // Renderer may not change protected keys
     storeB.updateFromRenderer({
-      pairPin: '0000',
+      lanEnabled: false,
       port: 1,
       deviceId: 'x',
       notifSound: false,
       clipboardPreview: false,
       hardwareIndicators: false
     });
-    assert.strictEqual(storeB.getAll().pairPin, macPin, 'pairPin must not be writable from renderer');
+    assert.strictEqual(storeB.getAll().lanEnabled, true, 'lanEnabled must not be writable through store:update');
     assert.strictEqual(storeB.getAll().port, 13849);
     assert.strictEqual(storeB.getAll().notifSound, false);
     assert.strictEqual(storeB.getAll().clipboardPreview, false);
@@ -104,27 +103,66 @@ async function run() {
     await winBridge.start();
     await macBridge.start();
 
-    // Wrong PIN must be rejected
-    const bad = await winBridge.connectToPeer('127.0.0.1:13849', macPin === '1234' ? '4321' : '1234');
-    assert.strictEqual(bad.ok, false, 'Wrong PIN must be rejected');
+    // Nobody gets in before a code is shown, nor with a wrong one
+    const MAC = '127.0.0.1:13859';
+    assert.match((await winBridge.connectToPeer(MAC)).error, /pareados/);
+    assert.strictEqual((await winBridge.connectToPeer(MAC, 'AAAAA-AAAAA')).ok, false, 'No code on screen: refused');
+    const { pairing } = await macBridge.createPairCode();
+    assert.match(pairing.code, /^[2-9A-HJ-NP-Z]{5}-[2-9A-HJ-NP-Z]{5}$/);
+    const wrong = pairing.code.startsWith('AAAAA') ? 'BBBBB-BBBBB' : 'AAAAA-AAAAA';
+    assert.strictEqual((await winBridge.connectToPeer(MAC, wrong)).ok, false, 'Wrong code must be rejected');
+    assert.strictEqual((await winBridge.connectToPeer(MAC, '123')).ok, false);
     assert.strictEqual(macBridge.peers.size, 0, 'Rejected peer must not be registered');
 
-    // Unauthenticated socket gets nothing and cannot inject messages
-    const rogue = new WebSocket('ws://127.0.0.1:13849');
+    // A raw socket gets nothing, can't inject, and a web page can't even open one
+    const rogue = new WebSocket(`ws://${MAC}`);
     const rogueMsgs = [];
     rogue.on('message', (m) => rogueMsgs.push(String(m)));
     await new Promise((r) => rogue.on('open', r));
     let injected = false;
-    macBridge.once('remote-clipboard', () => (injected = true));
+    const markInjected = () => (injected = true);
+    macBridge.on('remote-clipboard', markInjected);
     rogue.send(JSON.stringify({ type: 'clipboard_sync', text: 'pwned' }));
-    await new Promise((r) => setTimeout(r, 150));
+    await new Promise((r) => rogue.on('close', r));
     assert.strictEqual(injected, false, 'Unauthenticated message must be ignored');
     assert.strictEqual(rogueMsgs.length, 0, 'Unauthenticated socket must not receive data');
-    rogue.terminate();
-    console.log('✓ LAN PIN authentication passed');
+    macBridge.off('remote-clipboard', markInjected);
+    const page = new WebSocket(`ws://${MAC}`, { origin: 'https://example.com' });
+    assert.strictEqual(await new Promise((r) => { page.on('open', () => r('open')); page.on('error', () => r('refused')); }), 'refused');
 
-    const conn = await winBridge.connectToPeer('127.0.0.1:13849', macPin);
-    assert.strictEqual(conn.ok, true, 'Windows should connect to Mac peer');
+    // Everything that crosses the network, seen from the middle
+    const net = require('net');
+    let wire = '';
+    const spy = net.createServer((c) => {
+      const up = net.connect(13859, '127.0.0.1');
+      c.on('data', (d) => { wire += d.toString('latin1'); up.write(d); });
+      up.on('data', (d) => { wire += d.toString('latin1'); c.write(d); });
+      for (const [x, y] of [[c, up], [up, c]]) { x.on('close', () => y.destroy()); x.on('error', () => {}); }
+    });
+    await new Promise((r) => spy.listen(13860, '127.0.0.1', r));
+    // Typed in lower case without the dash
+    const paired = await winBridge.connectToPeer('127.0.0.1:13860', pairing.code.toLowerCase().replace('-', ''));
+    assert.strictEqual(paired.ok, true, paired.error);
+    assert.strictEqual(macBridge.getPeerSnapshot().pairing, null, 'A code works once');
+    winBridge.sendClipboardToPeers('SEGREDO-NA-REDE');
+    await new Promise((r) => setTimeout(r, 100));
+    assert(wire.includes('hs2') && !wire.includes('SEGREDO') && !wire.includes('Windows-Test'), 'Nothing readable on the wire');
+    assert(!wire.includes(pairing.code) && !wire.includes(storeB.getPairKey(storeA.getAll().deviceId).toString('base64')));
+    assert(!JSON.stringify([storeA.getAll(), winBridge.getPeerSnapshot()]).includes(storeA.getPairKey(storeB.getAll().deviceId).toString('base64')), 'Keys never reach the window');
+    spy.close();
+    const other = new LanBridge(new LocalStore(path.join(tmpDir, 'other')));
+    other.store.update({ lanEnabled: true });
+    assert.strictEqual((await other.connectToPeer(MAC, pairing.code)).ok, false, 'Used code must be refused');
+    console.log('✓ LAN pairing and encryption passed');
+
+    // Paired computers come back without a code; altered traffic ends the connection
+    winBridge.disconnectPeer(storeB.getAll().deviceId);
+    await new Promise((r) => setTimeout(r, 100));
+    const conn = await winBridge.connectToPeer(MAC);
+    assert.strictEqual(conn.ok, true, conn.error);
+    const macId = conn.id;
+    assert.throws(() => winBridge.peers.get(macId).channel.receive(Buffer.alloc(40)));
+    await winBridge.connectToPeer(MAC);
 
     // Wait briefly for hello handshake
     await new Promise((r) => setTimeout(r, 150));
@@ -151,21 +189,32 @@ async function run() {
     macBridge.once('file-received', (info) => {
       receivedDrop = info;
     });
-    const dropResult = await winBridge.sendFileToPeer('127.0.0.1:13849', sampleFile);
+    const dropResult = await winBridge.sendFileToPeer(macId, sampleFile);
     assert.strictEqual(dropResult.ok, true, 'LAN AirDrop transfer should succeed');
     assert(receivedDrop && fs.existsSync(receivedDrop.filePath), 'Dropped file must be saved on peer');
     // Clean up test drop file
     try { fs.unlinkSync(receivedDrop.filePath); } catch {}
     console.log('✓ LAN File Drop (AirDrop Windows -> Mac) passed');
 
-    // Drop without token is refused; duplicate names don't overwrite
-    const anon = await httpPost(13849, '/api/drop?filename=x.txt', 'hello', { 'Content-Type': 'application/octet-stream' });
-    assert.strictEqual(anon.status, 401, 'Drop without token must be refused');
-    const first = await winBridge.sendFileToPeer('127.0.0.1:13849', sampleFile);
-    const second = await winBridge.sendFileToPeer('127.0.0.1:13849', sampleFile);
+    // Duplicate names don't overwrite, big files arrive whole, paths stay in the folder
+    const first = await winBridge.sendFileToPeer(macId, sampleFile);
+    const second = await winBridge.sendFileToPeer(macId, sampleFile);
     assert(first.ok && second.ok);
     assert.strictEqual(fs.readdirSync(macBridge.dropDir).length, 2, 'Same name must not overwrite');
-    await assert.rejects(winBridge.sendFileToPeer('10.255.255.1:80', sampleFile), 'Only connected peers');
+    await assert.rejects(winBridge.sendFileToPeer('desconhecido', sampleFile), 'Only connected peers');
+    const big = path.join(tmpDir, 'grande.bin');
+    fs.writeFileSync(big, require('crypto').randomBytes(5 * 1024 * 1024 + 7));
+    await Promise.all([winBridge.sendFileToPeer(macId, big), winBridge.sendFileToPeer(macId, sampleFile)]);
+    assert(fs.readFileSync(big).equals(fs.readFileSync(path.join(macBridge.dropDir, 'grande.bin'))), 'Big file must arrive whole');
+    const winPeer = winBridge.peers.get(macId);
+    await winPeer.channel.send({ type: 'file_start', id: 'x', name: '..\\..\\fora.txt', size: 1 });
+    await winPeer.channel.sendData(Buffer.from('a'));
+    await winPeer.channel.send({ type: 'file_end', id: 'x' });
+    await winPeer.channel.send({ type: 'file_start', id: 'y', name: 'mentira.txt', size: 1 });
+    await winPeer.channel.sendData(Buffer.from('mais que um'));
+    for (const bad of [{ type: 'clipboard_sync', text: { a: 1 } }, { type: 'notification_mirror' }, { type: 'agent_permission_request', payload: null }, null, 7]) await winPeer.channel.send(bad);
+    await new Promise((r) => setTimeout(r, 150));
+    assert.deepStrictEqual(fs.readdirSync(macBridge.dropDir).sort(), ['dados (1).csv', 'dados (2).csv', 'dados.csv', 'fora.txt', 'grande.bin']);
     console.log('✓ LAN Drop auth + unique names passed');
 
     // Hook endpoint: token + JSON required, no CORS
@@ -183,6 +232,18 @@ async function run() {
     assert.strictEqual(okHook.status, 200);
     assert.strictEqual(okHook.headers['access-control-allow-origin'], undefined, 'No CORS');
     macBridge.resolvePermission(JSON.parse(okHook.body).id, 'deny');
+    // A long command reaches the screen whole; one past the limit goes back to the agent's own prompt
+    const hookHeaders = { 'Content-Type': 'application/json', 'X-Tiggo-Token': macBridge.getHookToken() };
+    const longCmd = `echo ok${' '.repeat(5000)}; fim-é-aqui`;
+    const seen = new Promise((r) => macBridge.once('agent-permission', r));
+    await httpPost(13849, '/api/agent/permission?async=1', JSON.stringify({ command: longCmd }), hookHeaders);
+    const longReq = await seen;
+    assert.strictEqual(longReq.command, longCmd);
+    macBridge.resolvePermission(longReq.id, 'deny');
+    assert.strictEqual((await httpPost(13849, '/api/agent/permission', JSON.stringify({ command: 'x'.repeat(70000) }), hookHeaders)).status, 413);
+    // Odd requests get an answer instead of an error
+    for (const url of ['//', '/%zz', '/api/health']) assert.strictEqual((await httpPost(13849, url, '{}')).status, 404);
+    assert.notStrictEqual(macBridge.hookServer.address().address, '0.0.0.0', 'Agents only on this computer');
     console.log('✓ Hook endpoint token/JSON checks passed');
 
     // Agent hook formats (Claude, Codex, Gemini CLI, Antigravity)
@@ -213,6 +274,15 @@ async function run() {
     });
     assert.strictEqual(mirroredNotif.notif.app, 'WhatsApp');
     console.log('✓ LAN Notification Mirror (WhatsApp -> Mac) passed');
+
+    // Forgetting or turning off closes the door
+    macBridge.forgetPeer(storeA.getAll().deviceId);
+    await new Promise((r) => setTimeout(r, 100));
+    assert.strictEqual(winBridge.peers.size, 0);
+    assert.strictEqual((await winBridge.connectToPeer(MAC)).ok, false, 'Forgotten computer needs a new code');
+    await macBridge.setLanEnabled(false);
+    assert.match((await winBridge.connectToPeer(MAC)).error, /Não encontrei/);
+    console.log('✓ LAN off/forget passed');
 
     winBridge.stop();
     macBridge.stop();

@@ -47,11 +47,14 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
 
   // LAN Sync (Windows <-> Mac)
   getPeers: () => ipcRenderer.invoke('lan:peers'),
-  connectPeer: (address, pin) => ipcRenderer.invoke('lan:connect', { address, pin }),
-  disconnectPeer: (address) => ipcRenderer.invoke('lan:disconnect', address),
+  setLanEnabled: (enabled) => ipcRenderer.invoke('lan:set-enabled', Boolean(enabled)),
+  createPairCode: () => ipcRenderer.invoke('lan:pair-code'),
+  connectPeer: (address, code) => ipcRenderer.invoke('lan:connect', { address, code }),
+  disconnectPeer: (id) => ipcRenderer.invoke('lan:disconnect', id),
+  forgetPeer: (id) => ipcRenderer.invoke('lan:forget', id),
   sendClipboardToPeers: (text) => ipcRenderer.invoke('lan:send-clipboard', text),
   sendWaveToPeers: () => ipcRenderer.invoke('lan:wave'),
-  sendFileToPeer: (address, filePath) => ipcRenderer.invoke('lan:send-file', { address, filePath }),
+  sendFileToPeer: (id, filePath) => ipcRenderer.invoke('lan:send-file', { id, filePath }),
 
   // Notifications (Windows Toast Watcher + LAN Mirror)
   getNotifications: () => ipcRenderer.invoke('notif:list'),
@@ -128,6 +131,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
       'reminder:due',
       'reminders:updated',
       'agenda:soon',
+      'ai:thinking',
       'shelf:updated',
       'toast'
     ];

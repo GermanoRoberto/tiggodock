@@ -9,6 +9,7 @@ const { eventsBetween, normalizeUrl, calendarName } = require('../src/main/agend
 const { Reminders } = require('../src/main/reminders');
 const { Shelf } = require('../src/main/shelf');
 const { Ai } = require('../src/main/ai');
+const { convertDataFile } = require('../src/main/converter');
 const { LocalStore } = require('../src/main/store');
 const { parsePmset, parseLine } = require('../src/main/mac-hardware');
 const { parseVolume, toDataUrl, parseAppleData } = require('../src/main/system-control');
@@ -139,6 +140,174 @@ function testShelf(dir) {
   assert.strictEqual(shelf.clear().length, 0);
 }
 
+/** The person sees why it failed, in the words Germano chose. */
+async function testAiErrors(ai, store) {
+  const real = global.setTimeout;
+  global.setTimeout = (fn, ms, ...a) => real(fn, ms === 1500 ? 0 : ms, ...a);
+  let used = [];
+  const answers = (list) => {
+    used = [];
+    global.fetch = async (url) => {
+      if (url.includes('/models?')) return { ok: true, status: 200, json: async () => ({ models: ['gemini-3-flash', 'gemini-9-flash', 'gemini-9-pro'].map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) }) };
+      used.push((url.match(/models\/([^:]+):/) || [])[1]);
+      const next = list.length > 1 ? list.shift() : list[0];
+      if (next instanceof Error) throw next;
+      const [status, body] = next;
+      return { ok: status < 400, status, json: async () => body };
+    };
+  };
+  const ask = async (list) => { answers(list); return ai.ask('oi'); };
+  const ok = [200, { candidates: [{ content: { parts: [{ text: 'Olá' }] } }] }];
+  const free = [429, { error: { message: 'Quota exceeded', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } }];
+  assert.strictEqual((await ask([free])).error, 'Você chegou ao limite grátis do Google. Tente mais tarde ou use outro serviço.');
+  assert.strictEqual((await ask([[429, { error: { message: 'Quota exceeded' } }]])).error, 'Você chegou ao limite do Google. Tente mais tarde ou use outro serviço.');
+  assert.strictEqual((await ask([[400, { error: { message: 'API key not valid.' } }]])).error, 'A chave não foi aceita. Confira nos Ajustes.');
+  assert.strictEqual((await ask([new TypeError('fetch failed')])).error, 'Sem internet.');
+  assert.strictEqual((await ask([[503, {}], ok])).text, 'Olá', 'tries again');
+  assert.strictEqual((await ask([[503, {}], [500, {}], ok])).text, 'Olá');
+  assert.deepStrictEqual(used, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-9-flash'], 'then another Flash');
+  assert.strictEqual((await ask([[503, {}]])).error, 'O Google está sobrecarregado agora. Tente de novo em instantes.');
+  assert.strictEqual(used.length, 3);
+  store.update({ aiProvider: 'openai' });
+  assert.strictEqual((await ask([[503, {}]])).error, 'A OpenAI está sobrecarregada agora. Tente de novo em instantes.');
+  assert.match((await ask([[429, { error: { code: 'insufficient_quota' } }]])).error, /crédito da sua chave da OpenAI acabou/);
+  store.update({ aiProvider: 'gemini' });
+  global.setTimeout = real;
+}
+
+function testStoreVault(dir) {
+  const base = path.join(dir, 'vault');
+  const file = path.join(base, 'tiggo-state.json');
+  const read = () => fs.readFileSync(file, 'utf8');
+  const vault = { seal: (t) => Buffer.from(t).reverse().toString('base64'), open: (b) => Buffer.from(b, 'base64').reverse().toString() };
+  const geminiKey = `AIza${'x'.repeat(35)}`;
+  // State written by 1.2.0
+  fs.mkdirSync(base);
+  fs.writeFileSync(file, JSON.stringify({ pairPin: '4821', savedPeers: [{ address: '192.168.0.9:3847', pin: '7777' }], agendas: [{ name: 'Eu', url: 'https://cal/segredo.ics' }], clipboardHistory: [{ text: geminiKey }, { text: 'oi mundo' }], waterGoal: 6 }));
+  let store = new LocalStore(base, vault);
+  assert.deepStrictEqual(store.getAll().agendas.map((a) => a.name), ['Eu']);
+  assert.strictEqual(store.getAll().waterGoal, 6);
+  assert.strictEqual(store.getAll().lanEnabled, true, 'was using it before');
+  assert.deepStrictEqual(store.getAll().clipboardHistory.map((c) => c.text), ['oi mundo'], 'old API keys leave the history');
+  for (const s of ['4821', '7777', 'segredo', 'oi mundo', geminiKey]) assert(!read().includes(s), `${s} must not be readable on disk`);
+  store.addClipboardEntry(`chave: ${geminiKey}`);
+  store.addClipboardEntry('texto comum');
+  assert.deepStrictEqual(store.getAll().clipboardHistory.map((c) => c.text), ['texto comum', 'oi mundo']);
+  store.forgetClipboardText('texto comum');
+  store.savePaired({ id: 'abc', key: Buffer.alloc(32, 7), name: 'Notebook' });
+  store.flush();
+  store = new LocalStore(base, vault);
+  assert.strictEqual(store.getPairKey('abc').length, 32);
+  assert.strictEqual(store.getAll().pairedPeers, undefined, 'keys stay in the store');
+  // A vault that refuses once doesn't lose anything
+  const denied = new LocalStore(base, { ...vault, open: () => { throw new Error('negado'); } });
+  denied.update({ waterGoal: 9 });
+  denied.flush();
+  assert.strictEqual(new LocalStore(base, vault).getAll().agendas.length, 1);
+  assert.strictEqual(new LocalStore(path.join(dir, 'novo'), vault).getAll().lanEnabled, false, 'closed for new people');
+}
+
+function testConverterNames(dir) {
+  const input = path.join(dir, 'lista.csv');
+  fs.writeFileSync(input, 'a\n1');
+  fs.writeFileSync(path.join(dir, 'lista.json'), 'meu arquivo');
+  assert.strictEqual(path.basename(convertDataFile(input, 'json').outPath), 'lista (1).json');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'lista.json'), 'utf8'), 'meu arquivo');
+}
+
+/** Release pages served locally: only what the release key signed gets installed. */
+async function testUpdater(dir) {
+  const http = require('http');
+  const crypto = require('crypto');
+  const childProcess = require('child_process');
+  const { createKey, readKey, publicOf } = require('../scripts/release-key');
+  const { writeSums } = require('../scripts/release-sums');
+  const keyFile = path.join(dir, 'chaves', 'update-key.pem');
+  createKey(keyFile);
+  assert.throws(() => createKey(keyFile), /EEXIST/, 'an existing key is never replaced');
+  const pub = publicOf(readKey(keyFile));
+  const otherKey = path.join(dir, 'outra', 'update-key.pem');
+  createKey(otherKey);
+
+  const dist = path.join(dir, 'dist');
+  fs.mkdirSync(dist);
+  const setup = path.join(dist, 'Tiggo-Setup-9.0.1.exe');
+  fs.writeFileSync(setup, 'instalador bom');
+  assert.throws(() => writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile: otherKey }), /updateKeys/);
+  writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile });
+  const sumsFile = path.join(dist, 'SHA256SUMS-9.0.1.txt');
+  const good = { sums: fs.readFileSync(sumsFile, 'utf8'), sig: fs.readFileSync(`${sumsFile}.sig`, 'utf8') };
+
+  let tag = 'v9.0.1';
+  const server = http.createServer((req, res) => {
+    if (req.url === '/releases/latest') return res.writeHead(302, { location: `/releases/tag/${tag}` }).end();
+    const file = path.join(dist, path.basename(req.url));
+    if (!fs.existsSync(file)) return res.writeHead(404).end();
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+
+  // Load the updater as Windows with a spawn that only takes notes
+  const realSpawn = childProcess.spawn;
+  const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const ran = [];
+  childProcess.spawn = (file) => { ran.push(fs.readFileSync(file, 'utf8')); return { unref() {} }; };
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  delete require.cache[require.resolve('../src/main/updater')];
+  const { Updater } = require('../src/main/updater');
+  let n = 0;
+  const attempt = async (extra = {}) => {
+    ran.length = 0;
+    const u = new Updater({ version: '9.0.0', base: `http://127.0.0.1:${server.address().port}`, keys: [pub], dir: path.join(dir, `up${n++}`), exePath: 'x', packaged: true, isEnabled: () => true, isBusy: () => false, quit() {}, ...extra });
+    await u.tick();
+    return { ran: [...ran], error: u.error, u };
+  };
+  const put = (sums, sig) => {
+    fs.writeFileSync(sumsFile, sums);
+    if (sig === null) fs.rmSync(`${sumsFile}.sig`, { force: true });
+    else fs.writeFileSync(`${sumsFile}.sig`, sig);
+  };
+  try {
+    assert.deepStrictEqual((await attempt()).ran, ['instalador bom'], 'a signed release installs');
+    assert.deepStrictEqual((await attempt({ keys: [publicOf(readKey(otherKey)), pub] })).ran, ['instalador bom'], 'any listed key works');
+
+    // Someone who can publish but doesn't have the key
+    fs.writeFileSync(setup, 'instalador ruim');
+    const badSums = `${crypto.createHash('sha256').update('instalador ruim').digest('hex')}  Tiggo-Setup-9.0.1.exe\n`;
+    put(badSums, good.sig);
+    assert.match((await attempt()).error, /assinatura/);
+    put(badSums, crypto.sign(null, Buffer.from(badSums), readKey(otherKey)).toString('base64'));
+    assert.match((await attempt()).error, /assinatura/);
+    assert.deepStrictEqual(ran, []);
+    put(badSums, null);
+    let r = await attempt();
+    assert.deepStrictEqual([r.ran, r.u.status().available], [[], false], 'no signature, no offer');
+    put(good.sums, good.sig);
+    assert.match((await attempt()).error, /SHA256SUMS/);
+    // An old signed release under a new number has no file for that number
+    tag = 'v9.0.2';
+    fs.copyFileSync(sumsFile, path.join(dist, 'SHA256SUMS-9.0.2.txt'));
+    fs.copyFileSync(`${sumsFile}.sig`, path.join(dist, 'SHA256SUMS-9.0.2.txt.sig'));
+    assert.strictEqual((await attempt()).u.status().available, false);
+    tag = 'v9.0.1';
+
+    // Changed on disk between the check and the start
+    fs.writeFileSync(setup, 'instalador bom');
+    r = await attempt({ async beforeInstall() { fs.writeFileSync(path.join(this.dir, 'Tiggo-Setup-9.0.1.exe'), 'trocado'); } });
+    assert.deepStrictEqual(r.ran, []);
+    assert.match(r.error, /mudou/);
+    // A different file left by an earlier build of the same number is downloaded again
+    const stale = path.join(dir, 'velho');
+    fs.mkdirSync(stale);
+    fs.writeFileSync(path.join(stale, 'Tiggo-Setup-9.0.1.exe'), 'teste antigo');
+    assert.deepStrictEqual((await attempt({ dir: stale })).ran, ['instalador bom']);
+  } finally {
+    childProcess.spawn = realSpawn;
+    Object.defineProperty(process, 'platform', realPlatform);
+    server.close();
+  }
+}
+
 async function testAi(dir) {
   const store = new LocalStore(path.join(dir, 'ai'));
   const safeStorage = {
@@ -182,6 +351,7 @@ async function testAi(dir) {
     store.update({ aiProvider: 'gemini' });
     assert.strictEqual((await ai.setKey('k')).model, 'gemini-flash-latest');
     assert.strictEqual((await ai.ask('oi')).text, 'Olá');
+    await testAiErrors(ai, store);
     await ai.setKey('');
     assert.strictEqual(ai.status().ready, false);
   } finally {
@@ -249,6 +419,9 @@ async function testWindowsNotifications(dir) {
     testReminders(dir); console.log('✓ Reminders passed');
     testShelf(dir); console.log('✓ Shelf passed');
     await testAi(dir); console.log('✓ AI providers and key storage passed');
+    testStoreVault(dir); console.log('✓ Vault, migration from 1.2.0 and secrets in the clipboard passed');
+    testConverterNames(dir);
+    await testUpdater(dir); console.log('✓ Signed updates passed');
     testParsers(); console.log('✓ Weather, battery, volume and cover parsers passed');
     await testWindowsNotifications(dir);
     console.log('\nALL FEATURE TESTS PASSED!');
