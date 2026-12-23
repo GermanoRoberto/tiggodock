@@ -472,18 +472,17 @@ function coverColor(img) {
   const lift = 225 / Math.max(...rgb);
   if (lift > 1) rgb = rgb.map((v) => v * lift);
   const light = () => 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-  while (light() < 105) rgb = rgb.map((v) => v + (255 - v) * 0.1);
+  while (light() < 125) rgb = rgb.map((v) => v + (255 - v) * 0.1);
   return `rgb(${rgb.map(Math.round).join(', ')})`;
 }
 
 function setTint(color) {
-  if (color) island.style.setProperty('--tint', color);
-  else island.style.removeProperty('--tint'); // back to Tiggo's orange
+  if (color) island.style.setProperty('--cover', color);
+  else island.style.removeProperty('--cover'); // back to Tiggo's orange
 }
 
 function setArt(url) {
-  if (!url) setTint(null);
-  else {
+  if (url) {
     const img = new Image();
     img.onload = () => { if (document.querySelector('[data-art]').src === url) setTint(coverColor(img)); };
     img.src = url;
@@ -503,7 +502,8 @@ async function onMediaInfo(info) {
   if (key === artKey) return;
   artKey = key;
   setArt(null);
-  if (!key) return;
+  if (!key) return setTint(null);
+  // The last colour stays until the new cover answers, so it glides from one to the other
   // Players publish the cover a moment after the title, and until then may still answer with the previous one
   let shown = null;
   for (const wait of [300, 1500, 4000]) {
@@ -514,6 +514,7 @@ async function onMediaInfo(info) {
     if (url && url !== shown) setArt(url);
     shown = url || shown;
   }
+  if (!shown) setTint(null);
 }
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -652,6 +653,10 @@ document.querySelectorAll('[data-setting]').forEach((chk) =>
 $id('sel-open-mode').addEventListener('change', async (e) => {
   appState = await api.updateState({ openMode: e.target.value });
 });
+$id('sel-motion').addEventListener('change', async (e) => {
+  appState = await api.updateState({ motion: e.target.value });
+  applyMotion();
+});
 $id('inp-hello-name').addEventListener('change', async (e) => {
   appState = await api.updateState({ helloName: e.target.value.trim().slice(0, 14) });
 });
@@ -704,6 +709,7 @@ async function initDaily() {
   });
   $id('sel-notif-duration').value = appState.notifDuration || 'normal';
   $id('sel-open-mode').value = appState.openMode || 'hover';
+  $id('sel-motion').value = appState.motion || 'system';
   $id('inp-hello-name').value = appState.helloName || '';
   renderQuiet();
   renderReminders(await api.getReminders());

@@ -1,6 +1,7 @@
 /* Tiggo — visual "notch": preto puro colado na borda de cima, cantos de baixo
-   arredondados, um único acento (laranja Tiggo) e movimento com mola. */
-@property --tint { syntax: "<color>"; inherits: true; initial-value: #ffa94d; }
+   arredondados e movimento com mola. Um único acento, --accent: a cor da capa do que toca
+   ou, sem música, o laranja do Tiggo. --brand fica sempre laranja: pedidos e alertas. */
+@property --accent { syntax: "<color>"; inherits: true; initial-value: #ffa94d; }
 :root {
   --notch: #000;
   --card: #141417;
@@ -10,9 +11,8 @@
   --text: #f3f3f5;
   --muted: #8d8f97;
   --faint: #5b5d65;
-  --accent: #ffa94d;
+  --brand: #ffa94d;
   --accent-ink: #1a1003;
-  --accent-soft: rgba(255, 169, 77, 0.14);
   --ok: #46d99a;
   --danger: #ff6b7d;
   --spring: cubic-bezier(0.32, 1.28, 0.42, 1);
@@ -67,8 +67,9 @@ html, body {
 }
 /* Shrunk: a thin pill with just a mark of what is going on */
 .island.peek .island-clip::after { content: ''; position: absolute; left: 50%; top: 2px; width: 10px; height: 4px; margin-left: -5px; border-radius: 2px; background: transparent; transition: background 0.4s var(--ease); }
-.island.peek[data-mood="music"] .island-clip::after { background: var(--tint); }
-.island.peek[data-mood="focus"] .island-clip::after, .island.peek[data-mood="alert"] .island-clip::after { background: var(--accent); }
+.island.peek[data-mood="music"] .island-clip::after { background: var(--accent); }
+.island.peek[data-mood="focus"] .island-clip::after { background: var(--accent); }
+.island.peek[data-mood="alert"] .island-clip::after { background: var(--brand); }
 .island-clip { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
 /* Curved shoulders that melt the notch into the screen edge */
 .island::before,
@@ -80,9 +81,9 @@ html, body {
   height: var(--shoulder);
   transition: width 0.42s var(--ease), height 0.42s var(--ease);
 }
-.island { --shoulder: 15px; transition: --tint 0.8s var(--ease), width 0.42s var(--spring), height 0.42s var(--spring), border-radius 0.42s var(--spring), box-shadow 0.3s var(--ease); }
+.island { --accent: var(--brand); --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent); --shoulder: 15px; transition: --accent 0.8s var(--ease), width 0.42s var(--spring), height 0.42s var(--spring), border-radius 0.42s var(--spring), box-shadow 0.3s var(--ease); }
 /* The cover paints the notch: soft wash inside, black where it meets the screen edge */
-.island-clip::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s var(--ease); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tint) 27%, transparent) 76%, color-mix(in srgb, var(--tint) 12%, transparent)); -webkit-mask: linear-gradient(transparent, #000 70%); mask: linear-gradient(transparent, #000 70%); }
+.island-clip::before { content: ''; position: absolute; inset: 0; opacity: 0; transition: opacity 0.6s var(--ease); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 27%, transparent) 76%, color-mix(in srgb, var(--accent) 12%, transparent)); -webkit-mask: linear-gradient(transparent, #000 70%); mask: linear-gradient(transparent, #000 70%); }
 .island[data-mood="music"].collapsed .island-clip::before { opacity: 1; }
 .island[data-mood="music"]:not(.collapsed):not(.sign-mode) .island-clip::before { opacity: 0.45; }
 .island.collapsed { --shoulder: 6px; }
@@ -103,8 +104,8 @@ html, body {
   pointer-events: none;
   transition: background 0.4s var(--ease), opacity 0.3s;
 }
-.island[data-mood="music"] { --glow: color-mix(in srgb, var(--tint) 26%, transparent); }
-.island[data-mood="focus"] { --glow: rgba(255, 169, 77, 0.2); }
+.island[data-mood="music"] { --glow: color-mix(in srgb, var(--accent) 26%, transparent); }
+.island[data-mood="focus"] { --glow: color-mix(in srgb, var(--accent) 20%, transparent); }
 .island[data-mood="alert"] { --glow: rgba(255, 169, 77, 0.32); }
 .island[data-mood="voice"] { --glow: rgba(120, 170, 255, 0.25); }
 .island[data-mood="water"] { --glow: rgba(90, 180, 255, 0.22); }
@@ -186,7 +187,7 @@ html, body {
 .head-battery.low { background: conic-gradient(var(--danger) var(--pct), rgba(255, 255, 255, 0.2) 0); }
 .pill-right { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
 .eq-bars { display: flex; align-items: center; gap: 2px; height: 15px; }
-.eq-bars span { width: 2.5px; height: 100%; background: var(--tint); border-radius: 2px; animation: eq 0.9s ease-in-out infinite; }
+.eq-bars span { width: 2.5px; height: 100%; background: var(--accent); border-radius: 2px; animation: eq 0.9s ease-in-out infinite; }
 .eq-bars span:nth-child(2) { animation-delay: 0.2s; }
 .eq-bars span:nth-child(3) { animation-delay: 0.4s; }
 .eq-bars span:nth-child(4) { animation-delay: 0.15s; }
@@ -194,14 +195,14 @@ html, body {
 @keyframes eq { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
 .pill-badge {
   min-width: 17px; height: 17px; padding: 0 5px; border-radius: 9px;
-  background: var(--notice, var(--accent)); color: var(--accent-ink);
+  background: var(--accent); color: var(--accent-ink);
   font-size: 10.5px; font-weight: 700; display: grid; place-items: center;
 }
-/* While something plays, notices take the colour of the cover. Requests and low battery keep their own. */
-.island.tuned { --notice: var(--tint); }
-.pill-badge.urgent { background: var(--accent); }
-#pill-icon { width: 15px; height: 15px; flex-shrink: 0; align-self: center; color: var(--notice, var(--accent)); }
-.island.tuned.notice { --glow: color-mix(in srgb, var(--tint) 26%, transparent); }
+/* While something plays, the whole app takes the colour of its cover. Requests and low battery keep their own. */
+.island.tuned { --accent: var(--cover, var(--brand)); }
+.pill-badge.urgent { background: var(--brand); }
+#pill-icon { width: 15px; height: 15px; flex-shrink: 0; align-self: center; color: var(--accent); }
+.island.tuned.notice { --glow: color-mix(in srgb, var(--accent) 26%, transparent); }
 .island.tuned.notice.collapsed .island-clip::before { opacity: 1; }
 .lan-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); transition: background 0.3s; }
 .lan-dot.online { background: var(--ok); box-shadow: 0 0 8px rgba(70, 217, 154, 0.7); }
@@ -231,6 +232,7 @@ html, body {
 .tab:hover::before { background: rgba(255, 255, 255, 0.65); }
 .tab.active { width: 34px; }
 .tab.active::before { background: var(--text); }
+.island.tuned .tab.active::before { background: var(--accent); }
 .page-arrow {
   position: absolute; top: calc(50% - 32px); width: 26px; height: 26px; border: 0; border-radius: 50%; cursor: pointer;
   display: grid; place-items: center; background: rgba(255, 255, 255, 0.13); color: var(--text);
@@ -299,7 +301,7 @@ html, body {
 .bare-controls button:hover { color: var(--accent); }
 .bare-controls button:active { transform: scale(0.86); }
 .home-bar { height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.16); overflow: hidden; }
-.home-bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--tint); transition: width 1s linear; }
+.home-bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--accent); transition: width 1s linear; }
 .home-clock-card { flex: 0 0 104px; padding: 0 !important; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer; }
 .home-clock { white-space: nowrap; font-size: 29px; font-weight: 700; letter-spacing: -0.03em; line-height: 1; }
 .home-date { font-size: 12px; font-weight: 500; }
@@ -313,7 +315,7 @@ html, body {
 .quick.on { color: var(--accent); }
 .quick span:empty { display: none; }
 #quick-water { color: #7cc4ff; }
-.quick-dot { position: absolute; top: 4px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--notice, var(--accent)); }
+.quick-dot { position: absolute; top: 4px; right: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
 .card-label { display: flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600; color: var(--muted); }
 .card-label .ic { width: 13px; height: 13px; }
@@ -336,7 +338,7 @@ html, body {
 .focus-row { display: flex; align-items: center; justify-content: space-between; }
 .focus-break { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .btn.focus-btn { background: var(--accent-soft); color: var(--accent); border-radius: 15px !important; padding: 7px 20px !important; }
-.btn.focus-btn:hover { background: rgba(255, 169, 77, 0.24); }
+.btn.focus-btn:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .water-row { display: flex; align-items: center; gap: 9px; border-top: 1px solid var(--line); padding-top: 9px; }
 .water-row > .ic { color: #7cc4ff; }
 .btn.water-btn { background: rgba(90, 180, 255, 0.16); color: #7cc4ff; border-radius: 15px !important; padding: 7px 16px !important; }
@@ -452,7 +454,7 @@ html, body {
 .btn.primary { background: var(--text); color: #000; }
 .btn.primary:hover { filter: brightness(0.9); }
 .btn.ghost:hover { background: rgba(255, 255, 255, 0.13); }
-.btn.allow { flex: 1; background: var(--accent); color: var(--accent-ink); }
+.btn.allow { flex: 1; background: var(--brand); color: var(--accent-ink); }
 .btn.allow:hover { filter: brightness(1.06); }
 .btn.deny { flex: 1; background: rgba(255, 255, 255, 0.08); }
 .btn.deny:hover { background: rgba(255, 107, 125, 0.18); color: #ffc2ca; }
@@ -466,7 +468,7 @@ html, body {
   font: inherit; font-size: 12px; padding: 7px 10px; outline: none; user-select: text;
   transition: border-color 0.18s, box-shadow 0.18s;
 }
-.input:focus, .textarea:focus { border-color: rgba(255, 169, 77, 0.6); box-shadow: 0 0 0 3px var(--accent-soft); }
+.input:focus, .textarea:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .input.xs { width: 46px; padding: 3px 4px; text-align: center; margin: 0 3px; }
 .select { padding: 6px 8px; }
 .textarea { width: 100%; resize: none; line-height: 1.5; }
@@ -505,7 +507,7 @@ html, body {
   display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px;
 }
 .sign-text { font-size: 14.5px; font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.island.tuned .sign-board { background: color-mix(in srgb, var(--tint) 32%, #fff); }
+.island.tuned .sign-board { background: color-mix(in srgb, var(--accent) 32%, #fff); }
 .island.tuned .sign-board .btn.primary { color: #fff; }
 .sign-board .btn { padding: 5px 12px; background: rgba(42, 26, 6, 0.1); color: #2a1a06; }
 .sign-board .btn.primary { background: #2a1a06; color: #ffe8c9; }
@@ -524,7 +526,7 @@ html, body {
   transition: border-color 0.18s, box-shadow 0.18s;
 }
 .island:not([data-tab="home"]) .cmd-box { display: none; }
-.cmd-box:focus-within { border-color: rgba(255, 169, 77, 0.6); box-shadow: inset 0 0 0 1px rgba(255, 169, 77, 0.35); }
+.cmd-box:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
 .cmd-box.busy > .ic { color: var(--accent); animation: privPulse 1s ease-in-out infinite; }
 .cmd-input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 13px; user-select: text; }
 .cmd-input::placeholder, .input::placeholder, .textarea::placeholder { color: var(--muted); }
@@ -588,7 +590,7 @@ button.line-item:hover { background: rgba(255, 255, 255, 0.06); }
 .record .art { width: 60px; height: 60px; border-radius: 50%; animation: spin 7s linear infinite paused; transition: width 0.4s var(--ease), height 0.4s var(--ease), border-radius 0.4s var(--ease); }
 .record.spinning .art { animation-play-state: running; }
 .record-hole { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #000; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.25); }
-.record:has(.art.hidden)::before { content: ''; width: 60px; height: 60px; border-radius: 50%; background: var(--tint); }
+.record:has(.art.hidden)::before { content: ''; width: 60px; height: 60px; border-radius: 50%; background: var(--accent); }
 .record.cover:not(:has(.art.hidden)) { border-radius: 22px; }
 .record.cover .art { width: 136px; height: 136px; border-radius: 22px; animation: none; }
 .record.cover:not(:has(.art.hidden)) .record-hole { display: none; }
@@ -601,7 +603,7 @@ button.line-item:hover { background: rgba(255, 255, 255, 0.06); }
 .icon-ghost.muted-sound .wave { display: none; }
 .range { -webkit-appearance: none; appearance: none; flex: 1; min-width: 0; height: 16px; background: none; cursor: pointer; }
 .range::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--text) var(--fill, 0%), rgba(255, 255, 255, 0.16) var(--fill, 0%)); }
-#rng-seek::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--tint) var(--fill, 0%), rgba(255, 255, 255, 0.16) var(--fill, 0%)); }
+#rng-seek::-webkit-slider-runnable-track, .island.tuned .range::-webkit-slider-runnable-track { background: linear-gradient(90deg, var(--accent) var(--fill, 0%), rgba(255, 255, 255, 0.16) var(--fill, 0%)); }
 .range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: var(--text); }
 
 /* ---------- Shelf, quiet, masked alerts ---------- */
@@ -654,9 +656,8 @@ button.line-item:hover { background: rgba(255, 255, 255, 0.06); }
 @keyframes helloWave { from { transform: rotate(-4deg); } to { transform: rotate(34deg); } }
 @keyframes helloLetter { from { transform: translateY(12px); opacity: 0; } }
 
-@media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition-duration: 0.01ms !important; }
-}
+/* Set by applyMotion(): the system asks for less motion and Ajustes follows it */
+.island.still, .island.still *, .island.still::before, .island.still::after, .island.still *::before, .island.still *::after { animation: none !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
 
 /* ---------- Mascot ---------- */
 .tiggo-wrap {

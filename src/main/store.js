@@ -34,6 +34,7 @@ function defaultState() {
     mutedApps: [],
     autoCollapseOnBlur: true,
     autoHide: true,
+    motion: 'system', // 'system' | 'always'
     sayHello: true,
     helloName: '', // only what the person types in Ajustes
     lastVersion: '',
@@ -71,7 +72,7 @@ function defaultState() {
 const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
-  'autoCollapseOnBlur', 'openMode', 'hideInGames', 'sayHello', 'helloName', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
+  'autoCollapseOnBlur', 'openMode', 'hideInGames', 'motion', 'sayHello', 'helloName', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
   'homeMedia', 'homeFocus', 'homeWater', 'homeAgents',
   'clipboardPreview', 'hardwareIndicators', 'autoUpdate',
   'homeCommand', 'homeWeather', 'homeAgenda', 'notifHideContent', 'notifDuration', 'quietUntil',
