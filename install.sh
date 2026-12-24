@@ -18,21 +18,22 @@ ASSET_URL=$(printf '%s' "$JSON" | /usr/bin/python3 -c "
 import json, sys
 d = json.load(sys.stdin)
 for a in d.get('assets', []):
-    if a['name'].endswith('-mac-$ARCH.dmg'):
+    if a['name'].endswith('-mac-$ARCH.zip'):
         print(a['url']); break
 ")
 [ -n "$ASSET_URL" ] || { echo "A versão mais recente do Tiggo ainda não tem o arquivo para este Mac ($ARCH). Nada foi alterado. Tente de novo em alguns dias."; exit 1; }
 
 TMP=$(mktemp -d)
-trap 'hdiutil detach "$TMP/mnt" -quiet >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP"' EXIT
 echo "Baixando..."
-curl -fL --progress-bar ${AUTH[@]+"${AUTH[@]}"} -H "Accept: application/octet-stream" -o "$TMP/tiggo.dmg" "$ASSET_URL"
+curl -fL --progress-bar ${AUTH[@]+"${AUTH[@]}"} -H "Accept: application/octet-stream" -o "$TMP/tiggo.zip" "$ASSET_URL"
 
 echo "Instalando em /Applications..."
+ditto -x -k "$TMP/tiggo.zip" "$TMP/app"
+[ -d "$TMP/app/Tiggo.app" ] || { echo "O arquivo baixado não tem o Tiggo. Nada foi alterado."; exit 1; }
 pkill -x Tiggo >/dev/null 2>&1 || true
-hdiutil attach "$TMP/tiggo.dmg" -nobrowse -quiet -mountpoint "$TMP/mnt"
 rm -rf /Applications/Tiggo.app
-cp -R "$TMP/mnt/Tiggo.app" /Applications/
+ditto "$TMP/app/Tiggo.app" /Applications/Tiggo.app
 # O app não é assinado pela Apple: tira a quarentena e aplica assinatura local
 xattr -cr /Applications/Tiggo.app
 codesign --force --deep --sign - /Applications/Tiggo.app >/dev/null 2>&1 || true

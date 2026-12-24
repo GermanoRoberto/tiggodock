@@ -61,7 +61,7 @@ irm https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.sh | bash
 ```
 
-Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.dmg` / `-arm64.dmg`.
+Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.zip` / `-arm64.zip` (abra o zip e arraste o Tiggo para Aplicativos).
 
 > **Mac:** a versão 1.2.0 saiu primeiro para Windows. O arquivo do Mac entra no mesmo Release depois de testado; até lá, o comando do Mac só avisa que ainda não está disponível.
 
@@ -70,7 +70,7 @@ Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releas
 Pelos comandos de uma linha não aparece aviso. Se baixar pelo navegador:
 
 - **Windows:** na tela "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
-- **macOS:** clique com o botão direito no Tiggo em Aplicativos → **Abrir** → **Abrir**. Ou no Terminal: `xattr -dr com.apple.quarantine /Applications/Tiggo.app`.
+- **macOS:** clique com o botão direito no Tiggo em Aplicativos → **Abrir** → **Abrir**. Se ele não abrir, rode no Terminal: `xattr -cr /Applications/Tiggo.app; codesign --force --deep --sign - /Applications/Tiggo.app`.
 
 ---
 
@@ -89,17 +89,18 @@ npm start
 
 ---
 
-## 📦 Gerar instalador nativo (`.exe` / `.dmg`)
+## 📦 Gerar os instaladores (Windows e Mac juntos)
 
-No computador de cada sistema, com os comandos abaixo, ou pelo botão **Run workflow** do GitHub Actions, que deixa os arquivos em Artifacts. Criar uma tag não gera nem publica nada: teste os instaladores e depois crie o Release com eles.
+Um comando gera tudo em `dist/`, em qualquer computador (Windows, Mac ou Linux), sem precisar de um Mac:
 
 ```bash
-# Windows (.exe instalador + versão portátil em dist/)
-npm run build:win
-
-# macOS (.dmg + .zip em dist/)
-npm run build:mac
+npm ci
+npm run dist
 ```
+
+Saem o `.exe` instalador, a versão portátil e os `.zip` do Mac (Intel e Apple Silicon), todos com o mesmo código. Nada é publicado: teste os instaladores e depois crie o Release com eles. Precisa do **Node.js 22.2+**.
+
+Para gerar só um sistema durante o desenvolvimento: `npm run build:win` ou, num Mac, `npm run build:mac`.
 
 ### 🔄 Atualização automática
 
@@ -114,7 +115,7 @@ Para o updater agir, **todo Release `vX.Y.Z` precisa ter**:
 | `SHA256SUMS-X.Y.Z.txt` | conferência dos arquivos |
 | `SHA256SUMS-X.Y.Z.txt.sig` | assinatura da conferência |
 
-Gere a conferência e a assinatura com todos os instaladores na pasta `dist`: `npm run sums`. Só funciona no computador que guarda a chave de assinatura (criada uma vez com `npm run key`; a parte pública fica em `updateKeys`, no `package.json`). A chave nunca entra no repositório. Release sem o arquivo de um sistema, sem o SHA256SUMS ou sem a assinatura não é oferecido.
+Gere a conferência e a assinatura com todos os instaladores na pasta `dist`: `npm run sums`. Só funciona no computador que guarda a chave de assinatura (criada uma vez com `npm run key`; a parte pública fica em `updateKeys`, no `package.json`). A chave nunca entra no repositório. O comando recusa assinar se faltar o arquivo do Windows ou do Mac. Release sem o arquivo de um sistema, sem o SHA256SUMS ou sem a assinatura não é oferecido.
 
 ---
 

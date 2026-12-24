@@ -8,7 +8,7 @@
     "test": "node tests/smoke.test.js && node tests/features.test.js",
     "build:win": "electron-builder --win",
     "build:mac": "electron-builder --mac",
-    "dist": "electron-builder --publish never",
+    "dist": "node scripts/build-all.js",
     "sums": "node scripts/release-sums.js",
     "key": "node scripts/release-key.js"
   },
@@ -39,7 +39,7 @@
     "files": [
       "src/**/*",
       "scripts/**/*",
-      "!scripts/{release-*,{before,after}-pack}.js",
+      "!scripts/{release-*,build-*,{before,after}-pack}.js",
       "assets/**/*",
       "package.json",
       "LICENSE"
