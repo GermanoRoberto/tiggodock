@@ -40,7 +40,7 @@ let currentSign = null;
 let signTimer = null;
 let signMode = false;
 
-/** { text, mood, actions: [{ label, primary, run }], ttl, key }. One at a time; waits while the island is open. */
+/** { text, mood, actions: [{ label, primary, run }], ttl, key, asks }. With `asks` there is a field, and run() gets what was typed. One at a time; waits while the island is open. */
 function showSign(sign) {
   if (sign.key && (currentSign?.key === sign.key || signQueue.some((s) => s.key === sign.key))) return;
   signQueue.push(sign);
@@ -52,13 +52,18 @@ async function nextSign() {
   if (currentSign || expanded || signQueue.length === 0) return;
   currentSign = signQueue.shift();
   $id('sign-text').textContent = currentSign.text;
+  const input = $id('sign-input');
+  const asks = Boolean(currentSign.asks);
+  input.value = '';
+  input.classList.toggle('hidden', !asks);
+  island.classList.toggle('sign-asks', asks);
   const row = $id('sign-actions');
   row.replaceChildren(...currentSign.actions.map((action) => {
     const b = el('button', `btn sm${action.primary ? ' primary' : ''}`, action.label);
-    b.addEventListener('click', () => closeSign(action.run));
+    b.addEventListener('click', () => closeSign(action.run && (() => action.run(input.value.trim()))));
     return b;
   }));
-  const { shown } = await api.showSign(true);
+  const { shown } = await api.showSign(true, asks);
   if (!shown) {
     // The island was opened in between: keep the sign for later
     if (currentSign) signQueue.unshift(currentSign);
@@ -79,7 +84,13 @@ async function closeSign(run) {
 }
 
 function onIslandMode(mode) {
+  const wasSign = signMode;
   signMode = mode === 'sign';
+  if (wasSign && mode === 'compact' && currentSign) { // a game or an alert took its place: it comes back
+    clearTimeout(signTimer);
+    signQueue.unshift(currentSign);
+    currentSign = null;
+  }
   if (mode === 'expanded') {
     if (currentSign) {
       clearTimeout(signTimer);
@@ -94,7 +105,7 @@ function onIslandMode(mode) {
 }
 
 // The sign's cat and the one that peeks out are the same drawing as the pill's cat (same coat, same moods)
-for (const id of ['sign-cat', 'rest-cat', 'hello-cat']) {
+for (const id of ['sign-cat', 'rest-cat', 'hello-cat', 'chat-cat', 'chat-thinking-cat']) {
   const cat = document.querySelector('.tiggo-svg').cloneNode(true);
   cat.querySelectorAll('g[id]').forEach((n) => n.removeAttribute('id'));
   // Its own face mask: the pill's one stops working while the pill is hidden
@@ -120,6 +131,22 @@ function writeHello() {
   }));
   setMood('happy');
 }
+
+async function saveName(name) {
+  appState = await api.updateState({ ...(name && { helloName: name.slice(0, 14) }), askName: 'done' });
+  $id('inp-hello-name').value = appState.helloName || '';
+  if (name) showMicroBanner(`Prazer, ${appState.helloName}!`, '', 'happy', 4000);
+}
+api.onEvent('name:ask', ({ first }) => showSign({
+  key: 'name',
+  asks: true,
+  text: first ? 'Oi, eu sou o Tiggo! E você, como se chama?' : 'Fiquei mais espertinho! Queria saber com quem eu divido este computador.',
+  mood: 'happy',
+  actions: [{ label: 'Pronto', primary: true, run: saveName }, { label: 'Pular', run: () => saveName('') }]
+}));
+$id('sign-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.isComposing && e.target.value.trim()) $id('sign-actions').firstElementChild.click();
+});
 
 api.onEvent('reminder:due', (item) => {
   playNotifChime();
@@ -147,11 +174,7 @@ function focusCommandBox() {
   setTimeout(() => cmdInput.focus(), 60);
 }
 
-let answerSeq = 0; // closing the box while the AI thinks drops the answer that comes later
-function showAnswer(label, text, state = '') {
-  answerSeq += 1;
-  $id('cmd-answer').classList.toggle('thinking', state === 'thinking');
-  $id('cmd-answer').classList.toggle('failed', state === 'failed');
+function showAnswer(label, text) {
   $id('cmd-answer-label').textContent = label;
   $id('cmd-answer-text').textContent = text;
   $id('cmd-answer').classList.remove('hidden');
@@ -159,10 +182,8 @@ function showAnswer(label, text, state = '') {
   fitIslandHeight();
 }
 function closeAnswer() {
-  answerSeq += 1;
   $id('cmd-answer').classList.add('hidden');
   $id('home-main').classList.remove('hidden');
-  api.resetAi();
   applyHomeCards();
 }
 $id('cmd-close').addEventListener('click', closeAnswer);
@@ -183,15 +204,12 @@ const HELP = [
   '350*3, 1.200 + 15%, (80-12)/4'
 ].join('\n');
 
-api.onEvent('ai:thinking', ({ label }) => showAnswer(label, 'Pensando...', 'thinking'));
-
 async function submitCommand() {
   const text = cmdInput.value.trim();
   if (!text || cmdBusy) return;
   cmdBusy = true;
   $id('cmd-box').classList.add('busy');
   let r;
-  const before = answerSeq;
   try {
     r = await api.runCommand(text);
   } catch {
@@ -200,11 +218,15 @@ async function submitCommand() {
   cmdBusy = false;
   $id('cmd-box').classList.remove('busy');
   $id('cmd-preview').textContent = '';
-  if (r.type === 'answer' || r.type === 'ai-error') {
-    // One step ahead = "Pensando..." is still on screen
-    if (answerSeq > before + 1) return;
-    if (r.type === 'answer') cmdInput.value = '';
-    showAnswer(r.label, r.text || r.message, r.type === 'ai-error' ? 'failed' : '');
+  if (r.type === 'chat') {
+    if (chatBusy) {
+      showToast('Ainda estou pensando na pergunta anterior.');
+      return;
+    }
+    cmdInput.value = '';
+    switchTab('chat');
+    $id('chat-input').focus();
+    askChat(r.text);
     return;
   }
   if (r.type === 'error') { // keep the text, so it can be fixed
@@ -263,6 +285,102 @@ $id('cmd-mic').addEventListener('click', async () => {
   const r = await api.dictate();
   if (!r.ok) showToast('No Mac, aperte a tecla de ditado (microfone) e fale. O texto entra aqui.', 5000);
 });
+
+// ---------------------------------------------------------------- chat with the AI
+const chatList = $id('chat-list');
+const chatInput = $id('chat-input');
+const chatThinking = el('div', 'chat-thinking');
+chatThinking.append($id('chat-thinking-cat'), el('span', '', 'Pensando...'));
+let chatBusy = false;
+let chatSeq = 0; // a new conversation drops the answer still on its way
+
+function addToChat(node) {
+  chatList.append(node);
+  $id('chat-empty').classList.add('hidden');
+  $id('btn-chat-new').classList.remove('hidden');
+  chatList.classList.remove('hidden');
+  fitIslandHeight();
+  chatList.scrollTop = chatList.scrollHeight;
+}
+function setChatBusy(busy) {
+  chatBusy = busy;
+  $id('btn-chat-send').disabled = busy;
+  if (busy) addToChat(chatThinking);
+  else chatThinking.remove();
+}
+
+async function askChat(text) {
+  if (chatBusy) return;
+  addToChat(el('div', 'chat-msg mine', text));
+  await answerChat(text);
+}
+
+async function answerChat(text) {
+  const seq = chatSeq;
+  setChatBusy(true);
+  const r = await api.askAi(text).catch(() => ({ ok: false, error: 'Algo deu errado. Tente de novo.' }));
+  if (seq !== chatSeq) return;
+  setChatBusy(false);
+  const msg = el('div', `chat-msg${r.ok ? '' : ' failed'}`, r.ok ? r.text : r.error);
+  const row = el('div', 'btn-row');
+  const action = (label, run) => {
+    const b = el('button', 'link-btn', label);
+    b.addEventListener('click', run);
+    row.append(b);
+  };
+  if (r.ok) {
+    action('Copiar', async () => {
+      await api.copyText(r.text);
+      showToast('Copiado!');
+    });
+  } else {
+    action('Tentar de novo', () => {
+      if (chatBusy) return;
+      msg.remove();
+      answerChat(text);
+    });
+    action('Ajustes da IA', openAiSettings);
+  }
+  msg.append(row);
+  addToChat(msg);
+  if (r.ok) setMood('happy', 1200);
+  if (!expanded && !isQuiet()) {
+    api.wakeIsland();
+    showMicroBanner(r.ok ? `${r.label} respondeu` : 'A IA não respondeu', appState.notifHideContent === true ? '' : (r.text || r.error).slice(0, 80), 'happy', 5000);
+  }
+}
+
+function openAiSettings() {
+  switchTab('settings');
+  $id('sel-ai').scrollIntoView({ block: 'center' });
+}
+$id('btn-chat-setup').addEventListener('click', openAiSettings);
+$id('btn-chat-new').addEventListener('click', () => {
+  chatSeq += 1;
+  setChatBusy(false);
+  api.resetAi();
+  chatList.replaceChildren();
+  chatList.classList.add('hidden');
+  $id('btn-chat-new').classList.add('hidden');
+  $id('chat-empty').classList.remove('hidden');
+  chatInput.focus();
+});
+$id('chat-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text || chatBusy) return;
+  chatInput.value = '';
+  askChat(text);
+});
+
+function renderChatStatus({ ready, label }) {
+  $id('chat-label').textContent = ready ? `Conversa com ${label}` : 'Conversa com a IA';
+  $id('chat-form').classList.toggle('hidden', !ready);
+  $id('btn-chat-setup').classList.toggle('hidden', ready);
+  $id('chat-empty-title').textContent = ready ? 'Pode perguntar!' : 'Falta ligar a IA';
+  $id('chat-empty-sub').textContent = ready ? 'A conversa fica aqui até você fechar o Tiggo.' : 'O Groq e o Gemini têm plano grátis.';
+  fitIslandHeight();
+}
 
 let stopwatchTimer = null;
 function toggleStopwatch(on) {
@@ -451,7 +569,8 @@ let artKey = '';
 let mediaAt = 0;
 let seeking = false;
 
-/** The strongest colour of a cover, bright enough to read on black; null only when it is really black and white. */
+const SILVER = 'rgb(214, 217, 224)';
+/** The strongest colour of a cover, bright enough to read on black; silver when it is black and white. */
 function coverColor(img) {
   const size = 32;
   const canvas = document.createElement('canvas');
@@ -476,7 +595,7 @@ function coverColor(img) {
     slot.b += b * chroma;
   }
   const best = hues.reduce((a, b) => (b.weight > a.weight ? b : a));
-  if (coloured < size * size * 0.02) return null;
+  if (coloured < size * size * 0.02) return SILVER;
   let rgb = [best.r, best.g, best.b].map((v) => v / best.weight);
   // Muted colours would look grey on such small bars: bring the saturation up to at least 55%
   const [top, low] = [Math.max(...rgb), Math.min(...rgb)];
@@ -491,6 +610,7 @@ function coverColor(img) {
 }
 
 function setTint(color) {
+  island.classList.toggle('silver', color === SILVER);
   if (color) island.style.setProperty('--cover', color);
   else island.style.removeProperty('--cover'); // back to Tiggo's orange
 }
@@ -672,15 +792,26 @@ $id('sel-motion').addEventListener('change', async (e) => {
   applyMotion();
 });
 $id('inp-hello-name').addEventListener('change', async (e) => {
-  appState = await api.updateState({ helloName: e.target.value.trim().slice(0, 14) });
+  appState = await api.updateState({ helloName: e.target.value.trim().slice(0, 14), askName: 'done' });
+  const waiting = signQueue.findIndex((s) => s.key === 'name');
+  if (waiting >= 0) signQueue.splice(waiting, 1);
 });
 $id('sel-notif-duration').addEventListener('change', async (e) => {
   appState = await api.updateState({ notifDuration: e.target.value });
 });
 
 const AI_NOTE = $id('ai-status').textContent;
+const AI_PLANS = {
+  groq: 'Tem plano grátis, com limite de perguntas por dia.',
+  gemini: 'Tem plano grátis, com limite de uso. Nele, o Google pode usar as suas perguntas para melhorar os produtos dele.',
+  claude: 'Pago por uso. A assinatura do Claude não serve como chave.',
+  openai: 'Pago por uso. A assinatura do ChatGPT não serve como chave.'
+};
+$id('btn-ai-key-page').addEventListener('click', () => api.openAiKeyPage());
 async function renderAi(status, models = null) {
   $id('sel-ai').value = status.provider;
+  $id('ai-plan').textContent = AI_PLANS[status.provider];
+  renderChatStatus(status);
   $id('inp-ai-key').placeholder = status.ready ? 'Chave salva. Cole outra para trocar' : 'Cole a sua chave de API';
   $id('btn-ai-save').textContent = 'Salvar';
   $id('ai-model-row').classList.toggle('hidden', !status.ready);
@@ -714,7 +845,7 @@ $id('ai-form').addEventListener('submit', async (e) => {
   }
   const removed = !input.value.trim();
   input.value = '';
-  showToast(removed ? 'Chave apagada.' : `${r.label} pronto! Pergunte na tela inicial.`);
+  showToast(removed ? 'Chave apagada.' : `${r.label} pronto! Pergunte na tela Conversa.`);
   renderAi(r, r.models);
 });
 

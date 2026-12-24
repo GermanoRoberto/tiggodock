@@ -28,7 +28,7 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | Módulo | O que faz |
 | :--- | :--- |
 | **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 7 pelagens (**Frajola**, **Branco**, **Tricolor**, **Escaminha**, **Laranja**, **Preto**, **Cinza**) e som sutil opcional. |
-| **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
+| **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, abre o app de onde o aviso veio com um clique, permite silenciar por app e **espelha pro Mac** via LAN. |
 | **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
 | **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. O Tiggo inteiro ganha a cor da capa do que está tocando, em todas as telas. |
 | **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
@@ -37,8 +37,8 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | **🌤️ Meu dia** | Clima da sua cidade e compromissos de hoje e amanhã por link iCal (Google, Outlook, Apple), com aviso 10 minutos antes. |
 | **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
 | **🗂️ Prateleira & Print** | Guarda arquivos na ilha para usar depois e tira print da tela. |
-| **✨ Pergunta à IA (opcional)** | Use a sua chave do Claude, OpenAI ou Gemini. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
-| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre quando o mouse para em cima e fecha sozinho; passar direto não abre. Com uma janela cheia na frente, encolhe para não atrapalhar as abas. Em jogo de tela cheia, some e guarda os avisos para depois. Ao iniciar, o gato dá bom dia, boa tarde ou boa noite. Dá para mudar em Ajustes. |
+| **✨ Conversa com a IA (opcional)** | Uma tela de chat dentro do notch, com a sua chave do Groq ou do Gemini (têm plano grátis), do Claude ou da OpenAI (pagos). Se der erro, diz qual foi. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
+| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre quando o mouse para em cima e fecha sozinho; passar direto não abre. Com uma janela cheia na frente, encolhe para não atrapalhar as abas. Em jogo de tela cheia, some e guarda os avisos para depois. Na primeira vez, o gato pergunta o seu nome (dá para pular); depois, ao iniciar, dá bom dia, boa tarde ou boa noite. Dá para mudar em Ajustes. |
 | **🏠 Tela inicial** | Música, relógio, clima e agenda em cartões, com uma fila de atalhos. Escolha em Ajustes o que aparece. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |
@@ -61,7 +61,7 @@ irm https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.ps1 
 curl -fsSL https://raw.githubusercontent.com/GermanoRoberto/tiggodock/main/install.sh | bash
 ```
 
-Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.dmg` / `-arm64.dmg`.
+Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releases/latest): `Tiggo-Setup-x.y.z.exe` (instalador), `Tiggo-Portable-x.y.z.exe` (sem instalar) ou `Tiggo-x.y.z-mac-x64.zip` / `-arm64.zip` (abra o zip e arraste o Tiggo para Aplicativos).
 
 > **Mac:** a versão 1.2.0 saiu primeiro para Windows. O arquivo do Mac entra no mesmo Release depois de testado; até lá, o comando do Mac só avisa que ainda não está disponível.
 
@@ -70,7 +70,7 @@ Ou baixe direto em [Releases](https://github.com/GermanoRoberto/tiggodock/releas
 Pelos comandos de uma linha não aparece aviso. Se baixar pelo navegador:
 
 - **Windows:** na tela "O Windows protegeu o computador", clique em **Mais informações** → **Executar assim mesmo**.
-- **macOS:** clique com o botão direito no Tiggo em Aplicativos → **Abrir** → **Abrir**. Ou no Terminal: `xattr -dr com.apple.quarantine /Applications/Tiggo.app`.
+- **macOS:** clique com o botão direito no Tiggo em Aplicativos → **Abrir** → **Abrir**. Se ele não abrir, rode no Terminal: `xattr -cr /Applications/Tiggo.app; codesign --force --deep --sign - /Applications/Tiggo.app`.
 
 ---
 
@@ -89,17 +89,18 @@ npm start
 
 ---
 
-## 📦 Gerar instalador nativo (`.exe` / `.dmg`)
+## 📦 Gerar os instaladores (Windows e Mac juntos)
 
-No computador de cada sistema, com os comandos abaixo, ou pelo botão **Run workflow** do GitHub Actions, que deixa os arquivos em Artifacts. Criar uma tag não gera nem publica nada: teste os instaladores e depois crie o Release com eles.
+Um comando gera tudo em `dist/`, em qualquer computador (Windows, Mac ou Linux), sem precisar de um Mac:
 
 ```bash
-# Windows (.exe instalador + versão portátil em dist/)
-npm run build:win
-
-# macOS (.dmg + .zip em dist/)
-npm run build:mac
+npm ci
+npm run dist
 ```
+
+Saem o `.exe` instalador, a versão portátil e os `.zip` do Mac (Intel e Apple Silicon), todos com o mesmo código. Nada é publicado: teste os instaladores e depois crie o Release com eles. Precisa do **Node.js 22.2+**.
+
+Para gerar só um sistema durante o desenvolvimento: `npm run build:win` ou, num Mac, `npm run build:mac`.
 
 ### 🔄 Atualização automática
 
@@ -114,7 +115,7 @@ Para o updater agir, **todo Release `vX.Y.Z` precisa ter**:
 | `SHA256SUMS-X.Y.Z.txt` | conferência dos arquivos |
 | `SHA256SUMS-X.Y.Z.txt.sig` | assinatura da conferência |
 
-Gere a conferência e a assinatura com todos os instaladores na pasta `dist`: `npm run sums`. Só funciona no computador que guarda a chave de assinatura (criada uma vez com `npm run key`; a parte pública fica em `updateKeys`, no `package.json`). A chave nunca entra no repositório. Release sem o arquivo de um sistema, sem o SHA256SUMS ou sem a assinatura não é oferecido.
+Gere a conferência e a assinatura com todos os instaladores na pasta `dist`: `npm run sums`. Só funciona no computador que guarda a chave de assinatura (criada uma vez com `npm run key`; a parte pública fica em `updateKeys`, no `package.json`). A chave nunca entra no repositório. O comando recusa assinar se faltar o arquivo do Windows ou do Mac. Release sem o arquivo de um sistema, sem o SHA256SUMS ou sem a assinatura não é oferecido.
 
 ---
 

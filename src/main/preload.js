@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   // Notifications (Windows Toast Watcher + LAN Mirror)
   getNotifications: () => ipcRenderer.invoke('notif:list'),
   clearNotifications: () => ipcRenderer.invoke('notif:clear'),
+  openNotification: (id) => ipcRenderer.invoke('notif:open', id),
   simulateNotification: () => ipcRenderer.invoke('notif:simulate'),
   toggleMuteApp: (appName) => ipcRenderer.invoke('notif:toggle-mute', appName),
 
@@ -66,7 +67,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   runCommand: (text) => ipcRenderer.invoke('command:run', text),
   previewCommand: (text) => ipcRenderer.invoke('command:preview', text),
   dictate: () => ipcRenderer.invoke('command:dictate'),
-  showSign: (show) => ipcRenderer.invoke('island:sign', Boolean(show)),
+  showSign: (show, asks) => ipcRenderer.invoke('island:sign', Boolean(show), Boolean(asks)),
   getReminders: () => ipcRenderer.invoke('reminders:list'),
   addReminder: (item) => ipcRenderer.invoke('reminders:add', item),
   removeReminder: (id) => ipcRenderer.invoke('reminders:remove', id),
@@ -101,7 +102,9 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   setAiKey: (key) => ipcRenderer.invoke('ai:set-key', key),
   getAiModels: () => ipcRenderer.invoke('ai:models'),
   setAiModel: (model) => ipcRenderer.invoke('ai:set-model', model),
+  askAi: (text) => ipcRenderer.invoke('ai:ask', text),
   resetAi: () => ipcRenderer.invoke('ai:reset'),
+  openAiKeyPage: () => ipcRenderer.invoke('ai:key-page'),
 
   // Hardware privacy & system status
   getHardwareStatus: () => ipcRenderer.invoke('system:hardware-status'),
@@ -131,7 +134,7 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
       'reminder:due',
       'reminders:updated',
       'agenda:soon',
-      'ai:thinking',
+      'name:ask',
       'shelf:updated',
       'toast'
     ];

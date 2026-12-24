@@ -5,6 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { psHost, execAsync } = require('./os-adapter');
+const { matchApp } = require('./commands');
 
 const isWin = process.platform === 'win32';
 const isMac = process.platform === 'darwin';
@@ -186,6 +187,65 @@ function launchApp(app) {
   child.unref();
 }
 
+// ---------------------------------------------------------------- the app behind a notification
+// Opening a browser again gives a new window, so the one already open comes to the front instead
+const BROWSERS = [
+  [/chrome/i, 'chrome'], [/edge/i, 'msedge'], [/firefox|^308046B0AF4A39CB$/i, 'firefox'],
+  [/brave/i, 'brave'], [/opera/i, 'opera'], [/vivaldi/i, 'vivaldi']
+];
+/** Process name of the browser that sent it; '' for other apps and for sites installed as apps. */
+function browserProcess(appId) {
+  const id = String(appId || '');
+  if (/_crx_|!/i.test(id)) return '';
+  return (BROWSERS.find(([re]) => re.test(id)) || [])[1] || '';
+}
+
+/** The installed app that sent the notice, by its id or, failing that, by name. */
+function noticeApp(notice, apps) {
+  const id = String(notice.primaryId || '').toLowerCase();
+  return (id && apps.find((a) => a.id.toLowerCase() === id)) || (notice.app === 'Sistema' ? null : matchApp(String(notice.app || ''), apps));
+}
+
+/** Bundle to open on the Mac. Browsers send their alerts through a helper inside the app. */
+function noticeBundle(primaryId) {
+  const id = String(primaryId || '').replace(/^(com\.google\.Chrome|com\.microsoft\.edgemac|com\.brave\.Browser)\.(?:helper|framework)\b.*$/i, '$1');
+  return /^[a-z0-9][\w-]*(\.[\w-]+)+$/i.test(id) ? id : '';
+}
+
+async function focusProcess(name) {
+  const { stdout } = await psHost.run(`
+if (-not ('TiggoFront' -as [type])) {
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class TiggoFront {
+  [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+  public static bool Bring(IntPtr h) { if (IsIconic(h)) ShowWindow(h, 9); return SetForegroundWindow(h); }
+}
+"@
+}
+$p = Get-Process -Name '${name}' | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if ($p) { "$([TiggoFront]::Bring($p.MainWindowHandle))" }
+`, { priority: true, timeout: 5000 });
+  return /true/i.test(stdout || '');
+}
+
+/** Opens (or brings to the front) the app a notice came from. */
+async function openNoticeApp(notice) {
+  if (isMac) {
+    const bundle = noticeBundle(notice.primaryId);
+    if (bundle && (await execAsync('open', ['-b', bundle])).ok) return true;
+  } else if (isWin) {
+    const browser = browserProcess(notice.primaryId);
+    if (browser && (await focusProcess(browser))) return true;
+  }
+  const hit = noticeApp(notice, await listApps());
+  if (hit) launchApp(hit);
+  return Boolean(hit);
+}
+
 // ---------------------------------------------------------------- screenshot
 function shotPath(dir) {
   const d = new Date();
@@ -335,5 +395,5 @@ module.exports = {
   getTopState,
   getVolume, setVolume, setMuted, parseVolume,
   getAlbumArt, seekMedia, toDataUrl, parseAppleData,
-  listApps, launchApp, takeScreenshot, openSystemDictation
+  listApps, launchApp, openNoticeApp, noticeApp, noticeBundle, browserProcess, takeScreenshot, openSystemDictation
 };

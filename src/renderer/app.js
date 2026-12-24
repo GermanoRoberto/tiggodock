@@ -35,7 +35,7 @@ let activeMicroBanner = null;
 let microBannerTimer = null;
 let activeGreeting = null;
 let greetingTimer = null;
-const TAB_ORDER = ['home', 'media', 'focus', 'day', 'notifs', 'agents', 'tools', 'settings'];
+const TAB_ORDER = ['home', 'chat', 'media', 'focus', 'day', 'notifs', 'agents', 'tools', 'settings'];
 let lastWheelSwitch = 0;
 
 const TIGGO_GREETINGS = [
@@ -497,7 +497,24 @@ function jumpToWaiting() {
     switchTab('agents');
   } else if (unreadNotifs > 0) switchTab('notifs');
 }
+/** Goes to the app a notice came from; when there is none to open, says why. */
+async function openNotice(item) {
+  activeNotifBanner = null;
+  clearTimeout(notifBannerTimer);
+  const res = await api.openNotification(item.id);
+  if (res.ok) unreadNotifs = Math.max(0, unreadNotifs - 1);
+  refreshPillSummary();
+  if (res.ok) return;
+  switchTab('notifs');
+  if (!expanded) await setExpanded(true);
+  showToast(res.error, 5000);
+}
 function toggleFromPill() {
+  // A notice on the notch: the click is for it
+  if (!expanded && activeNotifBanner && pendingPermissions.length === 0) {
+    openNotice(activeNotifBanner);
+    return;
+  }
   if (!expanded) jumpToWaiting();
   setExpanded(!expanded);
 }
@@ -536,7 +553,7 @@ function stepTab(step) {
 }
 document.getElementById('page-prev').addEventListener('click', () => stepTab(-1));
 document.getElementById('page-next').addEventListener('click', () => stepTab(1));
-const QUICK_TABS = { 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-notifs': 'notifs', 'quick-shelf': 'tools', 'btn-settings': 'settings', 'home-clock-card': 'day' };
+const QUICK_TABS = { 'quick-chat': 'chat', 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-notifs': 'notifs', 'quick-shelf': 'tools', 'btn-settings': 'settings', 'home-clock-card': 'day' };
 Object.entries(QUICK_TABS).forEach(([id, tab]) => document.getElementById(id).addEventListener('click', () => switchTab(tab)));
 pillBar.addEventListener('wheel', handleTabWheel, { passive: false });
 
@@ -619,12 +636,21 @@ function renderNotifications() {
       `;
       card.querySelector('.notif-title').textContent = n.title || '';
       card.querySelector('.notif-body').textContent = n.body || '';
+      const openTitle = n.remote ? '' : `Abrir ${n.app}`;
+      card.title = openTitle;
+      card.classList.toggle('opens', !n.remote);
       if (appState.notifHideContent === true) {
         card.classList.add('masked');
         card.title = 'Clique para ver';
-        card.addEventListener('click', () => card.classList.remove('masked'));
       }
-      card.querySelector('button').addEventListener('click', async () => {
+      card.addEventListener('click', () => {
+        if (card.classList.contains('masked')) {
+          card.classList.remove('masked');
+          card.title = openTitle;
+        } else if (!n.remote) openNotice(n);
+      });
+      card.querySelector('button').addEventListener('click', async (e) => {
+        e.stopPropagation();
         appState = await api.toggleMuteApp(n.app);
         notifications = notifications.filter((x) => x.app !== n.app);
         renderNotifications();

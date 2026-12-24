@@ -12,7 +12,7 @@ const { Ai } = require('../src/main/ai');
 const { convertDataFile } = require('../src/main/converter');
 const { LocalStore } = require('../src/main/store');
 const { parsePmset, parseLine } = require('../src/main/mac-hardware');
-const { parseVolume, toDataUrl, parseAppleData } = require('../src/main/system-control');
+const { parseVolume, toDataUrl, parseAppleData, noticeApp, noticeBundle, browserProcess } = require('../src/main/system-control');
 const { parseProgress } = require('../src/main/os-adapter');
 const { readWindowsNotifications } = require('../src/main/win-notifications');
 
@@ -175,6 +175,73 @@ async function testAiErrors(ai, store) {
   global.setTimeout = real;
 }
 
+async function testGroq(ai, store) {
+  let sent = null;
+  let answer = null;
+  global.fetch = async (url, opts) => {
+    if (url.endsWith('/models')) return { ok: true, status: 200, json: async () => ({ data: ['whisper-large-v3', 'llama-3.3-70b-versatile', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'openai/gpt-oss-safeguard-20b'].map((id) => ({ id, active: true })) }) };
+    sent = { url, auth: opts.headers.authorization, ...JSON.parse(opts.body) };
+    const { status = 200, body, wait = null } = answer;
+    return { ok: status < 400, status, headers: { get: (h) => (h === 'retry-after' ? wait : null) }, json: async () => body };
+  };
+  const says = (content) => ({ body: { choices: [{ message: { content } }] } });
+  store.update({ aiProvider: 'groq' });
+  const saved = await ai.setKey('gsk_teste');
+  assert.deepStrictEqual(saved.models, ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b'], 'only models that chat');
+  assert.strictEqual(saved.model, 'openai/gpt-oss-120b', 'a model name with a slash is kept');
+  assert.strictEqual(ai.keyPage(), 'https://console.groq.com/keys');
+  ai.reset();
+  answer = says('<think>hum</think>\n\nOlá');
+  assert.strictEqual((await ai.ask('oi')).text, 'Olá');
+  assert.deepStrictEqual([sent.url, sent.auth, sent.reasoning_effort], ['https://api.groq.com/openai/v1/chat/completions', 'Bearer gsk_teste', 'low']);
+  const limit = (wait) => ({ status: 429, wait, body: { error: { code: 'rate_limit_exceeded', message: 'Rate limit reached' } } });
+  answer = limit('432');
+  assert.strictEqual((await ai.ask('oi')).error, 'Você chegou ao limite do Groq. Tente de novo em 8 min ou use outro serviço.');
+  answer = limit('12.5');
+  assert.match((await ai.ask('oi')).error, /em 13 segundos/);
+  answer = { status: 413, body: { error: { message: 'Request too large' } } };
+  assert.match((await ai.ask('oi')).error, /grande demais .* Comece uma nova conversa/);
+  answer = { status: 404, body: { error: { code: 'model_not_found', message: 'The model does not exist' } } };
+  assert.match((await ai.ask('oi')).error, /Escolha outro nos Ajustes/);
+  // Failed questions leave no trace, and a long conversation forgets its beginning
+  answer = says('x'.repeat(3000));
+  for (let i = 0; i < 6; i++) await ai.ask(`pergunta ${i}`);
+  const talk = sent.messages.slice(1);
+  assert.strictEqual(talk[0].role, 'user');
+  assert.strictEqual(talk.length, 7, 'the last 3 answers and the new question');
+  assert.strictEqual(talk[6].content, 'pergunta 5');
+  await ai.setKey('');
+  store.update({ aiProvider: 'gemini' });
+}
+
+function testNoticeApps() {
+  const apps = [{ name: 'WhatsApp', id: '5319275A.51895FA4EA97F_cv1g1gvanyjgm!App' }, { name: 'Telegram Desktop', id: 'Telegram.TelegramDesktop' }, { name: 'Informações do Sistema', id: 'msinfo' }];
+  assert.strictEqual(noticeApp({ app: 'WhatsApp', primaryId: '5319275a.51895FA4EA97F_cv1g1gvanyjgm!App' }, apps).name, 'WhatsApp');
+  assert.strictEqual(noticeApp({ app: 'Telegram', primaryId: 'Telegram.Portable' }, apps).name, 'Telegram Desktop', 'falls back to the name');
+  assert.strictEqual(noticeApp({ app: 'Sistema', primaryId: 'Windows.SystemToast.Algo' }, apps), null, 'never a wrong app');
+  assert.deepStrictEqual(['Chrome', 'MSEdge', '308046B0AF4A39CB', 'Chrome._crx_abc', 'Telegram.TelegramDesktop'].map(browserProcess), ['chrome', 'msedge', 'firefox', '', '']);
+  assert.strictEqual(noticeBundle('net.whatsapp.WhatsApp'), 'net.whatsapp.WhatsApp');
+  assert.strictEqual(noticeBundle('com.google.Chrome.helper.alerts'), 'com.google.Chrome');
+  assert.strictEqual(noticeBundle('com.google.Chrome.app.abc'), 'com.google.Chrome.app.abc');
+  ['', '_system_center_:com.apple.x', '-a Terminal', '/Applications/X.app'].forEach((id) => assert.strictEqual(noticeBundle(id), '', id));
+}
+
+/** New here, or here before Tiggo asked for a name? */
+function testAskName(dir) {
+  const base = path.join(dir, 'nome');
+  assert.strictEqual(new LocalStore(base).getAll().askName, 'first');
+  assert.strictEqual(new LocalStore(base).getAll().askName, 'first', 'closed without answering: still new');
+  const file = path.join(base, 'tiggo-state.json');
+  const old = JSON.parse(fs.readFileSync(file, 'utf8'));
+  delete old.askName;
+  fs.writeFileSync(file, JSON.stringify(old));
+  const store = new LocalStore(base);
+  assert.strictEqual(store.getAll().askName, 'update');
+  store.updateFromRenderer({ askName: 'done', helloName: 'Ana' });
+  store.flush();
+  assert.strictEqual(new LocalStore(base).getAll().askName, 'done');
+}
+
 function testStoreVault(dir) {
   const base = path.join(dir, 'vault');
   const file = path.join(base, 'tiggo-state.json');
@@ -233,6 +300,8 @@ async function testUpdater(dir) {
   fs.mkdirSync(dist);
   const setup = path.join(dist, 'Tiggo-Setup-9.0.1.exe');
   fs.writeFileSync(setup, 'instalador bom');
+  assert.throws(() => writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile }), /mac-x64\.zip.*mac-arm64\.zip/, 'a version without the Mac files is never signed');
+  for (const arch of ['x64', 'arm64']) fs.writeFileSync(path.join(dist, `Tiggo-9.0.1-mac-${arch}.zip`), arch);
   assert.throws(() => writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile: otherKey }), /updateKeys/);
   writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile });
   const sumsFile = path.join(dist, 'SHA256SUMS-9.0.1.txt');
@@ -352,6 +421,7 @@ async function testAi(dir) {
     assert.strictEqual((await ai.setKey('k')).model, 'gemini-flash-latest');
     assert.strictEqual((await ai.ask('oi')).text, 'Olá');
     await testAiErrors(ai, store);
+    await testGroq(ai, store);
     await ai.setKey('');
     assert.strictEqual(ai.status().ready, false);
   } finally {
@@ -419,6 +489,8 @@ async function testWindowsNotifications(dir) {
     testReminders(dir); console.log('✓ Reminders passed');
     testShelf(dir); console.log('✓ Shelf passed');
     await testAi(dir); console.log('✓ AI providers and key storage passed');
+    testNoticeApps(); console.log('✓ App behind a notice passed');
+    testAskName(dir); console.log('✓ Asking for the name passed');
     testStoreVault(dir); console.log('✓ Vault, migration from 1.2.0 and secrets in the clipboard passed');
     testConverterNames(dir);
     await testUpdater(dir); console.log('✓ Signed updates passed');
