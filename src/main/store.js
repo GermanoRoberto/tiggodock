@@ -36,7 +36,8 @@ function defaultState() {
     autoHide: true,
     motion: 'system', // 'system' | 'always'
     sayHello: true,
-    helloName: '', // only what the person types in Ajustes
+    helloName: '', // only what the person types
+    askName: 'first', // the cat still has to ask: 'first' (new here) | 'update' (used Tiggo before it asked) | 'done'
     lastVersion: '',
     hideInGames: true, // full-screen game: disappear and hold the alerts
     openMode: 'hover', // 'hover' (rest the mouse on it) | 'click' | 'shortcut'
@@ -72,7 +73,7 @@ function defaultState() {
 const RENDERER_KEYS = new Set([
   'waterGoal', 'waterIntervalMin', 'waterEnabled', 'focusMinutes', 'breakMinutes',
   'autoExpandOnAgent', 'voiceLang', 'notificationsEnabled', 'mirrorNotificationsLan',
-  'autoCollapseOnBlur', 'openMode', 'hideInGames', 'motion', 'sayHello', 'helloName', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
+  'autoCollapseOnBlur', 'openMode', 'hideInGames', 'motion', 'sayHello', 'helloName', 'askName', 'tiggoCoat', 'notifSound', 'autoSyncClipboard',
   'homeMedia', 'homeFocus', 'homeWater', 'homeAgents',
   'clipboardPreview', 'hardwareIndicators', 'autoUpdate',
   'homeCommand', 'homeWeather', 'homeAgenda', 'notifHideContent', 'notifDuration', 'quietUntil',
@@ -123,6 +124,7 @@ class LocalStore {
         const parsed = JSON.parse(raw);
         const merged = { ...defaults, ...parsed, ...this.unseal(parsed.sealed) };
         delete merged.sealed;
+        if (parsed.askName === undefined) merged.askName = 'update';
         // Before 1.2.1 computers were joined with a PIN; they pair again with a code
         delete merged.pairPin;
         delete merged.savedPeers;

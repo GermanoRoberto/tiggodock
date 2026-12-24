@@ -28,7 +28,7 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | Módulo | O que faz |
 | :--- | :--- |
 | **🐱 Mascote Tiggo** | Gatinho animado com orelhinhas, piscar orgânico, olhinhos que acompanham o cursor, 7 pelagens (**Frajola**, **Branco**, **Tricolor**, **Escaminha**, **Laranja**, **Preto**, **Cinza**) e som sutil opcional. |
-| **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, permite silenciar por app e **espelha pro Mac** via LAN. |
+| **🔔 Alertas na Ilha** | Captura notificações do Windows (**WhatsApp**, **E-mail**, Discord, Telegram, Chrome/Edge, Teams, Slack), exibe na pílula, abre o app de onde o aviso veio com um clique, permite silenciar por app e **espelha pro Mac** via LAN. |
 | **🤖 Agentes de IA** | Aprova ou nega comandos do **Claude Code**, **Antigravity**, **Gemini CLI** e **Codex** em 1 clique direto pela ilha (via hook local na porta `:3847`). Respondeu, a ilha volta a ser pílula. O pedido também chega no Mac/Windows conectado. |
 | **🎵 Música** | Detecta mídia no Windows (SMTC / Spotify / YouTube) e no macOS (Spotify / Music) com player com capa, progresso, volume, anterior, tocar/pausar e próxima. O Tiggo inteiro ganha a cor da capa do que está tocando, em todas as telas. |
 | **⏱️ Foco & Água** | Timer Pomodoro ao vivo na pílula + lembrete de beber água discreto (só na pílula) com meta diária. |
@@ -37,8 +37,8 @@ Um **notch gratuito e open-source (MIT)** para **Windows 10/11** e **macOS (Inte
 | **🌤️ Meu dia** | Clima da sua cidade e compromissos de hoje e amanhã por link iCal (Google, Outlook, Apple), com aviso 10 minutos antes. |
 | **🤫 Discrição** | Esconde o conteúdo das notificações, escolhe quanto tempo elas ficam e silencia por um período. |
 | **🗂️ Prateleira & Print** | Guarda arquivos na ilha para usar depois e tira print da tela. |
-| **✨ Pergunta à IA (opcional)** | Use a sua chave do Claude, OpenAI ou Gemini. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
-| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre quando o mouse para em cima e fecha sozinho; passar direto não abre. Com uma janela cheia na frente, encolhe para não atrapalhar as abas. Em jogo de tela cheia, some e guarda os avisos para depois. Ao iniciar, o gato dá bom dia, boa tarde ou boa noite. Dá para mudar em Ajustes. |
+| **✨ Conversa com a IA (opcional)** | Uma tela de chat dentro do notch, com a sua chave do Groq ou do Gemini (têm plano grátis), do Claude ou da OpenAI (pagos). Se der erro, diz qual foi. A chave fica criptografada no computador e nada é enviado sem você perguntar. |
+| **🕐 Relógio** | Parado, o notch mostra só a hora, e o gato aparece de vez em quando. Abre quando o mouse para em cima e fecha sozinho; passar direto não abre. Com uma janela cheia na frente, encolhe para não atrapalhar as abas. Em jogo de tela cheia, some e guarda os avisos para depois. Na primeira vez, o gato pergunta o seu nome (dá para pular); depois, ao iniciar, dá bom dia, boa tarde ou boa noite. Dá para mudar em Ajustes. |
 | **🏠 Tela inicial** | Música, relógio, clima e agenda em cartões, com uma fila de atalhos. Escolha em Ajustes o que aparece. |
 | **🎙️ Ditado por Voz** | Atalho global `Ctrl+Shift+Espaço` (Win) / `Cmd+Shift+Espaço` (Mac) para ditar em `pt-BR` e colar automaticamente. |
 | **📦 Conversor + LAN Drop** | Arraste arquivos sobre a ilha para converter imagens (`PNG`/`JPG`/`WEBP`/`ICO`) ou dados (`CSV`/`JSON`/`MD`/`TXT`) offline, ou envie direto pro Mac/Windows (`Downloads/TiggoDrop`). |

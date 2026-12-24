@@ -54,10 +54,12 @@ const ISLAND_SIZE = {
   compactRest: { width: 188, height: 36 },
   compactWide: { width: 420, height: 36 },
   sign: { width: 360, height: 152 },
+  signAsk: { width: 360, height: 190 },
   hello: { width: 320, height: 74 },
   expanded: { width: 540, height: 400 }
 };
 const HIT_MARGIN = 4;
+let signAsks = false; // the sign on screen has a field to fill in, so it is taller
 let pillSize = 'normal'; // 'rest' (only the clock) | 'normal' | 'wide'
 let topBusy = false; // a maximized or full-screen window sits under the notch
 let topStateTimer = null;
@@ -81,6 +83,7 @@ let hardwareTimer = null;
 let hoverTimer = null;
 let hideDelayTimer = null;
 let alertHoldUntil = 0;
+let noticeUntil = 0; // a notification is on the notch until then
 let lastClipboardText = '';
 let lastHardwareStatus = null;
 let hardwarePolling = false;
@@ -127,7 +130,9 @@ function getIslandRect(mode = islandMode) {
   // Use where the window really is: macOS may push it below the menu bar
   const bounds =
     mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : getWindowBounds();
-  const key = mode === 'compact' ? { rest: 'compactRest', wide: 'compactWide' }[pillSize] || mode : mode;
+  let key = mode;
+  if (mode === 'compact') key = { rest: 'compactRest', wide: 'compactWide' }[pillSize] || mode;
+  if (mode === 'sign' && signAsks) key = 'signAsk';
   const size = ISLAND_SIZE[key] || ISLAND_SIZE.compact;
   return {
     x: bounds.x + (bounds.width - size.width) / 2,
@@ -504,7 +509,10 @@ function pushNotification(item, isLive = true) {
   if (isLive && mainWindow && !mainWindow.isDestroyed()) {
     const quiet = isQuiet(st) || gaming;
     if (gaming && !isQuiet(st)) heldAlerts += 1;
-    if (!quiet) wakeForAlert(notifMs(st) + 300, 'notif');
+    if (!quiet) {
+      noticeUntil = Date.now() + notifMs(st);
+      wakeForAlert(notifMs(st) + 300, 'notif');
+    }
     mainWindow.webContents.send('notif:new', { ...item, quiet });
   }
   if (isLive && !item.remote && st.mirrorNotificationsLan && lanBridge) {
@@ -619,6 +627,16 @@ function registerIpc() {
   ipcMain.handle('notif:list', () => recentNotifications);
   ipcMain.handle('notif:clear', () => {
     recentNotifications = [];
+    return { ok: true };
+  });
+  // The window only names the notice: what gets opened comes from the list kept here
+  ipcMain.handle('notif:open', async (_e, id) => {
+    const item = recentNotifications.find((n) => n.id === id);
+    if (!item) return { ok: false, error: 'Esse aviso não está mais na lista.' };
+    if (item.remote) return { ok: false, error: `Esse aviso é do outro computador${item.fromDevice ? ` (${item.fromDevice})` : ''}.` };
+    const ok = await systemControl.openNoticeApp(item).catch(() => false);
+    if (!ok) return { ok: false, error: `Não achei o ${item.app} neste computador.` };
+    if (isExpanded && !isPinned) setIslandMode('compact', 'notice-open');
     return { ok: true };
   });
   ipcMain.handle('notif:simulate', () => {
@@ -900,11 +918,8 @@ async function runCommand(text) {
       return { type: 'done', message: `Abrindo ${hit.name}`, close: true };
     }
     case 'unknown': {
-      if (!ai.status().ready) return { type: 'error', message: 'Não conheço esse comando. Digite "ajuda", ou ligue a IA em Ajustes para perguntar qualquer coisa.' };
-      const { label } = ai.status();
-      sendToIsland('ai:thinking', { label });
-      const res = await ai.ask(cmd.text);
-      return res.ok ? { type: 'answer', text: res.text, label: res.label } : { type: 'ai-error', message: res.error, label };
+      if (!ai.status().ready) return { type: 'error', message: 'Não conheço esse comando. Digite "ajuda", ou ligue a IA em Ajustes para perguntar qualquer coisa (Groq e Gemini têm plano grátis).' };
+      return { type: 'chat', text: cmd.text }; // the chat page asks it
     }
     default:
       return cmd; // calc, help, empty, error, focus, water, stopwatch, weather, agenda
@@ -913,17 +928,23 @@ async function runCommand(text) {
 
 const HELLO_MS = 4600;
 let helloDone = false;
-/** The cat says hello once per start: not after an update, not over a game, never opening the panel. */
+/** The cat says hello once per start: not after an update, not over a game, never opening the panel.
+ *  Until it knows the person's name (or they skip it), it asks that instead, also after an update. */
 async function sayHello() {
   if (helloDone) return;
   helloDone = true;
-  const { sayHello: enabled, lastVersion } = store.getAll();
+  const { sayHello: enabled, lastVersion, askName, helloName } = store.getAll();
+  const ask = askName !== 'done' && !String(helloName || '').trim();
   const updated = Boolean(lastVersion) && lastVersion !== app.getVersion();
   store.update({ lastVersion: app.getVersion() });
-  if (updated || enabled === false) return;
+  if (!ask && (updated || enabled === false)) return;
   // Until the first look at the window in front, there is no telling whether it is a game
   for (let i = 0; i < 40 && !topStateKnown; i++) await new Promise((r) => setTimeout(r, 200));
   if (!topStateKnown || gameRunning || !['compact', 'peek'].includes(islandMode) || pendingAgentIds.size > 0) return;
+  if (ask) {
+    sendToIsland('name:ask', { first: askName === 'first' });
+    return;
+  }
   setIslandMode('hello', 'hello');
   setTimeout(() => {
     if (islandMode === 'hello') setIslandMode('compact', 'hello');
@@ -936,7 +957,8 @@ function registerDailyIpc() {
   ipcMain.handle('command:preview', (_e, text) => calc(String(text || '')));
   ipcMain.handle('command:dictate', () => systemControl.openSystemDictation());
 
-  ipcMain.handle('island:sign', (_e, show) => {
+  ipcMain.handle('island:sign', (_e, show, asks) => {
+    if (show) signAsks = Boolean(asks);
     if (show && islandMode !== 'expanded') setIslandMode('sign', 'sign');
     else if (!show && islandMode === 'sign') setIslandMode('compact', 'sign');
     return { shown: islandMode === 'sign' };
@@ -1015,7 +1037,9 @@ function registerDailyIpc() {
   });
   ipcMain.handle('ai:models', () => ai.models());
   ipcMain.handle('ai:set-model', (_e, model) => ai.setModel(model));
+  ipcMain.handle('ai:ask', (_e, text) => ai.ask(String(text || '')));
   ipcMain.handle('ai:reset', () => ai.reset());
+  ipcMain.handle('ai:key-page', () => shell.openExternal(ai.keyPage()));
 }
 
 function wireLanEvents() {
@@ -1164,6 +1188,7 @@ function startUpdater() {
 
 const REST_WAKE_MS = 240; // hidden -> clock
 const REST_OPEN_MS = 420; // clock -> open
+const NOTICE_OPEN_MS = 1300; // over a notice there is time to click it before the notch opens
 const HOVER_CLOSE_MS = 900;
 const REST_TOLERANCE = 4; // px a hand moves while "still"
 let restPoint = { x: -1, y: -1 };
@@ -1182,7 +1207,7 @@ function restingFor(pt) {
 function followHover(over, rested, st) {
   if (!over && islandMode !== 'expanded') hoverArmed = true;
   if (islandMode === 'compact') {
-    if (over && hoverArmed && rested >= REST_OPEN_MS && (st.openMode || 'hover') === 'hover') setIslandMode('expanded', 'hover-open');
+    if (over && hoverArmed && rested >= (Date.now() < noticeUntil ? NOTICE_OPEN_MS : REST_OPEN_MS) && (st.openMode || 'hover') === 'hover') setIslandMode('expanded', 'hover-open');
     return;
   }
   if (islandMode !== 'expanded' || !openedByHover || isPinned || over || pendingAgentIds.size > 0) {

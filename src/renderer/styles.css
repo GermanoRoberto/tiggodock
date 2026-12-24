@@ -200,6 +200,8 @@ html, body {
 }
 /* While something plays, the whole app takes the colour of its cover. Requests and low battery keep their own. */
 .island.tuned { --accent: var(--cover, var(--brand)); }
+/* Silver is close to white: what sits on it turns dark */
+.island.tuned.silver .switch:checked::after { background: #17181b; }
 .pill-badge.urgent { background: var(--brand); }
 #pill-icon { width: 15px; height: 15px; flex-shrink: 0; align-self: center; color: var(--accent); }
 .island.tuned.notice { --glow: color-mix(in srgb, var(--accent) 26%, transparent); }
@@ -524,6 +526,12 @@ html, body {
 .island[data-coat="black"] .sign-paw { background: #262b36; }
 .island[data-coat="gray"] .sign-paw { background: #cbd5e1; }
 
+/* The sign with a field: a little taller */
+.island.sign-mode.sign-asks { height: 190px; }
+.sign-input { width: 210px; padding: 6px 10px; border: 1.5px solid rgba(42, 26, 6, 0.35); border-radius: 9px; background: #fff; color: #2a1a06; font: inherit; font-size: 13px; font-weight: 600; text-align: center; outline: none; user-select: text; }
+.sign-input::placeholder { color: rgba(42, 26, 6, 0.55); font-weight: 500; }
+.sign-input:focus { border-color: #2a1a06; }
+
 /* ---------- Command box ---------- */
 .cmd-box {
   display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 3px 0 11px;
@@ -540,10 +548,25 @@ html, body {
 .icon-ghost.sm { width: 28px; height: 28px; flex-shrink: 0; }
 .cmd-answer { display: flex; flex-direction: column; gap: 6px; }
 .cmd-answer-head, .day-head { display: flex; align-items: center; justify-content: space-between; min-height: 22px; }
-.cmd-answer.thinking .cmd-answer-text { color: var(--muted); animation: privPulse 1.4s ease-in-out infinite; }
-.cmd-answer.thinking #cmd-copy, .cmd-answer.failed #cmd-copy { display: none; }
-.cmd-answer.failed .cmd-answer-text, #ai-status.error { color: #ff8f85; }
+.chat-msg.failed, #ai-status.error { color: #ff8f85; }
 .cmd-answer-text { font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; max-height: 300px; overflow-y: auto; }
+
+/* ---------- Chat with the AI ---------- */
+.chat-list { display: flex; flex-direction: column; gap: 8px; max-height: 232px; overflow-y: auto; padding-right: 4px; }
+.chat-list::-webkit-scrollbar { width: 4px; }
+.chat-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
+.chat-msg { flex-shrink: 0; align-self: flex-start; max-width: 88%; padding: 8px 12px; border-radius: 5px 15px 15px 15px; background: var(--card); font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.chat-msg.mine { align-self: flex-end; border-radius: 15px 15px 5px 15px; background: color-mix(in srgb, var(--accent) 22%, #000); }
+.chat-msg .btn-row { gap: 12px; margin-top: 4px; }
+.chat-thinking { flex-shrink: 0; display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--muted); }
+.chat-cat .tiggo-svg, .island:not(.collapsed) .chat-cat .tiggo-svg { display: block; width: 48px; height: 41px; }
+.chat-cat.small .tiggo-svg, .island:not(.collapsed) .chat-cat.small .tiggo-svg { width: 32px; height: 27px; }
+.chat-empty .chat-cat.small { display: none; }
+.chat-thinking .tiggo-eyes-normal { animation: restLook 3s var(--ease) infinite; }
+.chat-thinking span { animation: privPulse 1.4s ease-in-out infinite; }
+.chat-empty { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px; background: var(--card); }
+.island[data-tab="chat"] .toast { bottom: 76px; } /* not over the field being typed in */
+.nowrap { white-space: nowrap; flex-shrink: 0; }
 
 /* ---------- Weather + agenda ---------- */
 .home-day { display: flex; flex-direction: column; gap: 1px; }
@@ -628,7 +651,8 @@ button.line-item:hover { background: rgba(255, 255, 255, 0.06); }
 .shelf-item .x:hover { background: rgba(255, 255, 255, 0.12); color: var(--text); }
 .ic.quiet-dot { width: 13px; height: 13px; color: var(--accent); fill: currentColor; }
 .btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
-.notif-card.masked { cursor: pointer; }
+.notif-card.masked, .notif-card.opens { cursor: pointer; }
+.notif-card.opens:hover { background: var(--card-2); }
 .notif-card.masked .notif-title, .notif-card.masked .notif-body { filter: blur(6px); }
 .input.grow { flex: 1; min-width: 0; }
 .select.model { max-width: 230px; }

@@ -110,6 +110,7 @@
       <span class="sign-paw right" aria-hidden="true"></span>
       <div class="sign-board">
         <div id="sign-text" class="sign-text"></div>
+        <input id="sign-input" class="sign-input hidden" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Seu nome" aria-labelledby="sign-text" />
         <div id="sign-actions" class="btn-row"></div>
       </div>
     </div>
@@ -171,6 +172,7 @@
           <div class="quick-row">
             <button class="quick" id="quick-focus" data-home="homeFocus" title="Foco"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.5v4l2.5 1.5M9.5 3h5"/></svg><span id="quick-focus-text"></span></button>
             <button class="quick" id="quick-water" data-home="homeWater" title="Bebi um copo de água"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0c0-3 2.5-6.4 6-10.6z"/></svg><span id="quick-water-text"></span></button>
+            <button class="quick" id="quick-chat" title="Conversar com a IA"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/></svg></button>
             <button class="quick" id="quick-agents" data-home="homeAgents" title="Agentes"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l2.5 2.2-2.5 2.3M12.5 15h4"/></svg><i id="tab-dot-agents" class="quick-dot hidden"></i></button>
             <button class="quick" id="quick-notifs" title="Alertas"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><i id="tab-dot-notifs" class="quick-dot hidden"></i></button>
             <button class="quick" id="quick-quiet" title="Modo silêncio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/></svg></button>
@@ -185,6 +187,19 @@
           </div>
           <div id="cmd-answer-text" class="cmd-answer-text"></div>
         </div>
+      </section>
+
+      <!-- CHAT WITH THE AI -->
+      <section class="panel" id="panel-chat">
+        <div class="day-head"><span id="chat-label" class="card-label"></span><button id="btn-chat-new" class="link-btn hidden">Nova conversa</button></div>
+        <div id="chat-list" class="chat-list hidden" role="log" aria-label="Conversa"></div>
+        <div id="chat-empty" class="chat-empty">
+          <div id="chat-cat" class="chat-cat" aria-hidden="true"></div>
+          <div class="day-main"><strong id="chat-empty-title"></strong><span id="chat-empty-sub"></span></div>
+          <div id="chat-thinking-cat" class="chat-cat small" aria-hidden="true"></div>
+          <button id="btn-chat-setup" class="btn primary sm">Ligar a IA</button>
+        </div>
+        <form id="chat-form" class="connect-row"><input id="chat-input" class="input" maxlength="8000" autocomplete="off" placeholder="Pergunte alguma coisa" aria-label="Mensagem para a IA" /><button id="btn-chat-send" class="btn primary sm">Enviar</button></form>
       </section>
 
       <!-- FOCUS + WATER -->
@@ -395,10 +410,11 @@
 
         <div class="group-label">Perguntar à IA</div>
         <div class="card list-card">
-          <div class="row"><label for="sel-ai">Serviço</label><select id="sel-ai" class="input select"><option value="claude">Claude</option><option value="openai">OpenAI</option><option value="gemini">Gemini</option></select></div>
+          <div class="row"><label for="sel-ai">Serviço</label><select id="sel-ai" class="input select"><option value="groq">Groq (plano grátis)</option><option value="gemini">Gemini (plano grátis)</option><option value="claude">Claude (pago)</option><option value="openai">OpenAI (pago)</option></select></div>
+          <div class="row"><span class="muted" id="ai-plan"></span><button type="button" id="btn-ai-key-page" class="btn ghost sm nowrap">Criar chave</button></div>
           <form id="ai-form" class="row"><input id="inp-ai-key" class="input grow" type="password" autocomplete="off" placeholder="Cole a sua chave de API" aria-label="Chave de API" /><button class="btn primary sm" id="btn-ai-save">Salvar</button></form>
           <div class="row hidden" id="ai-model-row"><label for="sel-ai-model">Modelo</label><select id="sel-ai-model" class="input select model"></select></div>
-          <div class="row"><span class="muted" id="ai-status">Suas perguntas vão direto para o serviço escolhido, que pode cobrar pelo uso. A chave fica criptografada neste computador.</span></div>
+          <div class="row"><span class="muted" id="ai-status">Suas perguntas vão direto para o serviço escolhido. A chave fica criptografada neste computador.</span></div>
         </div>
 
         <div class="group-label">Tela inicial</div>
@@ -428,7 +444,7 @@
           <label class="row"><span>Encolher quando houver uma janela cheia</span><input type="checkbox" class="switch" id="chk-autohide" checked /></label>
           <label class="row"><span>Sumir durante jogos em tela cheia</span><input type="checkbox" class="switch" data-setting="hideInGames" checked /></label>
           <label class="row"><span>Dar um oi ao iniciar</span><input type="checkbox" class="switch" data-setting="sayHello" checked /></label>
-          <div class="row"><label for="inp-hello-name">Seu nome no oi</label><input id="inp-hello-name" class="input hello-name" maxlength="14" autocomplete="off" placeholder="Opcional" /></div>
+          <div class="row"><label for="inp-hello-name">Seu nome</label><input id="inp-hello-name" class="input hello-name" maxlength="14" autocomplete="off" placeholder="Opcional" /></div>
           <label class="row"><span>Abrir junto com o computador</span><input type="checkbox" class="switch" id="chk-autostart" checked /></label>
           <label class="row"><span>Atualizar sozinho quando sair versão nova</span><input type="checkbox" class="switch" id="chk-auto-update" checked /></label>
           <div class="row"><span id="update-text" class="muted">Versão --</span><button id="btn-update-check" class="btn ghost sm">Procurar</button></div>
@@ -441,6 +457,7 @@
       <button id="page-next" class="page-arrow next" title="Próxima tela"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6L15 12l-5.5 6"/></svg></button>
       <nav class="tabs" role="tablist" aria-label="Telas do Tiggo">
         <button class="tab active" data-tab="home" role="tab" title="Início" aria-label="Início"></button>
+        <button class="tab" data-tab="chat" role="tab" title="Conversa" aria-label="Conversa com a IA"></button>
         <button class="tab" data-tab="media" role="tab" title="Música" aria-label="Música"></button>
         <button class="tab" data-tab="focus" role="tab" title="Foco e água" aria-label="Foco e água"></button>
         <button class="tab" data-tab="day" role="tab" title="Meu dia" aria-label="Meu dia"></button>

@@ -1,4 +1,4 @@
-// Ask an AI from the notch with the person's own key (Claude, OpenAI or Gemini).
+// Ask an AI from the notch with the person's own key (Groq, Gemini, Claude or OpenAI).
 // Keys are encrypted by the system (Keychain / DPAPI) and never reach the window.
 const fs = require('fs');
 const path = require('path');
@@ -21,11 +21,20 @@ class AiError extends Error {
 const COMPANY = {
   'api.anthropic.com': { the: 'O Claude', of: 'do Claude' },
   'api.openai.com': { the: 'A OpenAI', of: 'da OpenAI' },
-  'generativelanguage.googleapis.com': { the: 'O Google', of: 'do Google' }
+  'generativelanguage.googleapis.com': { the: 'O Google', of: 'do Google' },
+  'api.groq.com': { the: 'O Groq', of: 'do Groq' }
 };
 
+/** Seconds from a retry-after header as "40 segundos", "7 min", "3 h"; '' when there is none. */
+function waitText(seconds) {
+  const s = Math.ceil(Number(seconds));
+  if (!(s > 0)) return '';
+  if (s < 60) return s === 1 ? '1 segundo' : `${s} segundos`;
+  return s < 3600 ? `${Math.ceil(s / 60)} min` : `${Math.ceil(s / 3600)} h`;
+}
+
 /** Says what went wrong in words the person can act on. */
-function explain(host, status, body) {
+function explain(host, status, body, retryAfter) {
   const { the, of } = COMPANY[host];
   const error = body.error || {};
   const detail = String(error.message || '');
@@ -35,8 +44,11 @@ function explain(host, status, body) {
   if (status === 429) {
     // Google names the quota: only say "grátis" when it is the free one
     const free = /free[_-]?tier/i.test(all) ? ' grátis' : '';
-    return `Você chegou ao limite${free} ${of}. Tente mais tarde ou use outro serviço.`;
+    const wait = waitText(retryAfter);
+    return `Você chegou ao limite${free} ${of}. Tente ${wait ? `de novo em ${wait}` : 'mais tarde'} ou use outro serviço.`;
   }
+  if (status === 413 || /context_length_exceeded|prompt is too long|exceeds the maximum number of tokens/i.test(all)) return `A conversa ficou grande demais para o seu plano ${of}. Comece uma nova conversa.`;
+  if (/model_not_found|model_decommissioned/i.test(all) || (status === 404 && /model/i.test(all))) return 'Esse modelo não está mais disponível. Escolha outro nos Ajustes.';
   if (status >= 500) return `${the} está sobrecarregado agora. Tente de novo em instantes.`.replace(/^(A .+) sobrecarregado/, '$1 sobrecarregada');
   return `${the} respondeu com erro ${status}${detail ? `: ${detail.slice(0, 160)}` : ''}`;
 }
@@ -50,14 +62,39 @@ async function request(url, options) {
   }
   const body = await res.json().catch(() => ({}));
   if (res.ok) return body;
-  throw new AiError(explain(new URL(url).host, res.status, body), res.status);
+  throw new AiError(explain(new URL(url).host, res.status, body, res.headers?.get('retry-after')), res.status);
 }
 
 const claudeHeaders = (key) => ({ 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2026-10-21' });
 
+// keyPage: where the person creates the key
 const PROVIDERS = {
+  groq: {
+    label: 'Groq',
+    keyPage: 'https://console.groq.com/keys',
+    async models(key) {
+      const r = await request('https://api.groq.com/openai/v1/models', { headers: { authorization: `Bearer ${key}` } });
+      return (r.data || [])
+        .filter((m) => m.active !== false && !/whisper|guard|orpheus|tts/.test(m.id))
+        .map((m) => m.id)
+        .sort();
+    },
+    pick: (ids) => ids.find((id) => id === 'openai/gpt-oss-120b') || ids.find((id) => /^openai\/gpt-oss/.test(id)) || ids[0],
+    async ask(key, model, turns) {
+      const body = { model, messages: [{ role: 'system', content: SYSTEM }, ...turns] };
+      if (/^openai\/gpt-oss-\d+b$/.test(model)) body.reasoning_effort = 'low';
+      const r = await request('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify(body)
+      });
+      // Some open models write their reasoning before the answer
+      return (r.choices?.[0]?.message?.content || '').replace(/^\s*<think>[\s\S]*?<\/think>/, '');
+    }
+  },
   claude: {
     label: 'Claude',
+    keyPage: 'https://platform.claude.com/settings/keys',
     async models(key) {
       const r = await request('https://api.anthropic.com/v1/models?limit=100', { headers: claudeHeaders(key) });
       return (r.data || []).map((m) => m.id);
@@ -80,6 +117,7 @@ const PROVIDERS = {
   },
   openai: {
     label: 'OpenAI',
+    keyPage: 'https://platform.openai.com/api-keys',
     async models(key) {
       const r = await request('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } });
       return (r.data || [])
@@ -99,6 +137,7 @@ const PROVIDERS = {
   },
   gemini: {
     label: 'Gemini',
+    keyPage: 'https://aistudio.google.com/apikey',
     async models(key) {
       const r = await request('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } });
       return (r.models || [])
@@ -140,13 +179,27 @@ const PROVIDERS = {
   }
 };
 
+const MAX_TURNS = 20;
+const MAX_CHARS = 12000; // free plans count every word sent again with each question
+/** The end of the conversation that still fits, always starting with a question. */
+function recent(turns) {
+  let from = turns.length;
+  let chars = 0;
+  while (from >= 2 && turns.length - from < MAX_TURNS) {
+    chars += turns[from - 1].content.length + turns[from - 2].content.length;
+    if (chars > MAX_CHARS) break;
+    from -= 2;
+  }
+  return turns.slice(from);
+}
+
 class Ai {
   constructor({ dir, safeStorage, store }) {
     this.file = path.join(dir, 'ai-keys.json');
     this.safe = safeStorage;
     this.store = store;
-    this.chat = 0; // goes up when the box closes: a late answer doesn't come back into the memory
-    this.turns = []; // short memory, so "e em inglês?" works; cleared when the box closes
+    this.chat = 0; // goes up with a new conversation: a late answer doesn't come back into the memory
+    this.turns = []; // the conversation, only in memory: gone when Tiggo closes
     try { this.keys = JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch { this.keys = {}; }
   }
 
@@ -164,13 +217,17 @@ class Ai {
     return { provider: id, label: PROVIDERS[id].label, ready: Boolean(this.readKey(id)), model: this.model(id) };
   }
 
+  keyPage() {
+    return PROVIDERS[this.provider()].keyPage;
+  }
+
   model(id = this.provider()) {
     return (this.store.getAll().aiModels || {})[id] || '';
   }
 
   setModel(model) {
     const clean = String(model || '').slice(0, 100);
-    if (!/^[\w.:-]+$/.test(clean)) return this.status();
+    if (!/^[\w.:/-]+$/.test(clean)) return this.status();
     this.store.update({ aiModels: { ...(this.store.getAll().aiModels || {}), [this.provider()]: clean } });
     return this.status();
   }
@@ -183,7 +240,6 @@ class Ai {
   async setKey(rawKey) {
     const id = this.provider();
     const key = String(rawKey || '').trim();
-    this.turns = [];
     if (!key) {
       delete this.keys[id];
       this.writeKeys();
@@ -219,7 +275,7 @@ class Ai {
     const key = this.readKey(id);
     if (!key) return { ok: false, error: 'Coloque a sua chave de IA em Ajustes.' };
     const chat = this.chat;
-    const turns = [...this.turns.slice(-6), { role: 'user', content: String(question).slice(0, 8000) }];
+    const turns = [...recent(this.turns), { role: 'user', content: String(question).slice(0, 8000) }];
     try {
       const text = (await PROVIDERS[id].ask(key, this.model(id), turns)).trim();
       if (!text) return { ok: false, error: 'A IA não devolveu texto. Tente de novo.' };
