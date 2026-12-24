@@ -233,6 +233,8 @@ async function testUpdater(dir) {
   fs.mkdirSync(dist);
   const setup = path.join(dist, 'Tiggo-Setup-9.0.1.exe');
   fs.writeFileSync(setup, 'instalador bom');
+  assert.throws(() => writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile }), /mac-x64\.zip.*mac-arm64\.zip/, 'a version without the Mac files is never signed');
+  for (const arch of ['x64', 'arm64']) fs.writeFileSync(path.join(dist, `Tiggo-9.0.1-mac-${arch}.zip`), arch);
   assert.throws(() => writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile: otherKey }), /updateKeys/);
   writeSums(dist, { version: '9.0.1', trusted: [pub], keyFile });
   const sumsFile = path.join(dist, 'SHA256SUMS-9.0.1.txt');
