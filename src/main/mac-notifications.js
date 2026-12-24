@@ -176,10 +176,16 @@ async function readMacNotifications(sinceId = 0, limit = 15, dbDir = DB_DIR) {
     }
     const since = Math.max(0, Math.floor(Number(sinceId) || 0));
     const max = Math.min(50, Math.max(1, Math.floor(Number(limit) || 15)));
+    // macOS deletes a record when its notification is dismissed, and SQLite then hands the next
+    // one the same rec_id. So the id grows with the delivery time instead (ms * 100 + rec_id % 100):
+    // with rec_id alone, every alert after a dismissed one looked old and was skipped.
+    const when = 'COALESCE(r.delivered_date, r.request_date, 0)';
     const sql =
-      'SELECT r.rec_id AS id, a.identifier AS app, r.delivered_date AS d, hex(r.data) AS data ' +
+      `SELECT CAST(${when} * 1000 AS INTEGER) * 100 + (r.rec_id % 100) AS id, ` +
+      `a.identifier AS app, ${when} AS d, hex(r.data) AS data ` +
       'FROM record r LEFT JOIN app a ON a.app_id = r.app_id ' +
-      `WHERE r.rec_id > ${since} ORDER BY r.rec_id DESC LIMIT ${max};`;
+      `WHERE CAST(${when} * 1000 AS INTEGER) * 100 + (r.rec_id % 100) > ${since} ` +
+      `ORDER BY id DESC LIMIT ${max};`;
     const res = await run('/usr/bin/sqlite3', ['-json', path.join(tmp, 'db'), sql]);
     if (!res.ok) return { ok: false, items: [], error: res.stderr.trim() || 'sqlite3 failed' };
     const rows = res.stdout.trim() ? JSON.parse(res.stdout) : [];
