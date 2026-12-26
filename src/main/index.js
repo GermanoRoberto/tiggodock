@@ -322,6 +322,9 @@ function createWindow() {
     fullscreenable: false,
     // macOS: lets a frameless window sit over the menu bar instead of below it
     enableLargerThanScreen: true,
+    // macOS: the first click on the island counts even when another app is in front
+    // (without it that click only activated Tiggo, so a notice on the notch never opened its app)
+    acceptFirstMouse: true,
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: false,
