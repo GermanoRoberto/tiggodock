@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('tiggoAPI', {
   setAutoHide: (enabled) => ipcRenderer.invoke('island:set-autohide', enabled),
   setIslandHeight: (height) => ipcRenderer.invoke('island:set-height', height),
   wakeIsland: () => ipcRenderer.invoke('island:wake'),
+  alertOver: () => ipcRenderer.invoke('island:alert-over'),
+  getIdleSeconds: () => ipcRenderer.invoke('system:idle-seconds'),
   sayHello: () => ipcRenderer.invoke('island:hello'),
   setPillSize: (size) => ipcRenderer.invoke('island:set-pill-size', String(size)),
   setAutoStart: (enabled) => ipcRenderer.invoke('system:set-autostart', enabled),

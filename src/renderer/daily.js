@@ -135,6 +135,7 @@ function writeHello() {
 async function saveName(name) {
   appState = await api.updateState({ ...(name && { helloName: name.slice(0, 14) }), askName: 'done' });
   $id('inp-hello-name').value = appState.helloName || '';
+  if (name) api.wakeIsland();
   if (name) showMicroBanner(`Prazer, ${appState.helloName}!`, '', 'happy', 4000);
 }
 api.onEvent('name:ask', ({ first }) => showSign({
