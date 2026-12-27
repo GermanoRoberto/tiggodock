@@ -292,6 +292,14 @@ const chatList = $id('chat-list');
 const chatInput = $id('chat-input');
 const chatThinking = el('div', 'chat-thinking');
 chatThinking.append($id('chat-thinking-cat'), el('span', '', 'Pensando...'));
+// Each wait draws a scene, never the same one twice in a row; a long wait goes through several
+const THINK_SCENES = ['detective', 'reader', 'laptop', 'idea', 'yarn'];
+const THINK_SCENE_MS = 9000;
+let thinkTimer = null;
+function nextThinkScene() {
+  const others = THINK_SCENES.filter((s) => s !== chatThinking.dataset.scene);
+  chatThinking.dataset.scene = others[Math.floor(Math.random() * others.length)];
+}
 let chatBusy = false;
 let chatSeq = 0; // a new conversation drops the answer still on its way
 
@@ -306,8 +314,16 @@ function addToChat(node) {
 function setChatBusy(busy) {
   chatBusy = busy;
   $id('btn-chat-send').disabled = busy;
-  if (busy) addToChat(chatThinking);
-  else chatThinking.remove();
+  clearInterval(thinkTimer);
+  if (busy) {
+    nextThinkScene();
+    addToChat(chatThinking);
+    thinkTimer = setInterval(() => {
+      if (!island.classList.contains('still')) nextThinkScene();
+    }, THINK_SCENE_MS);
+  } else {
+    chatThinking.remove();
+  }
 }
 
 async function askChat(text) {

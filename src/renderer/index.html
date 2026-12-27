@@ -196,7 +196,69 @@
         <div id="chat-empty" class="chat-empty">
           <div id="chat-cat" class="chat-cat" aria-hidden="true"></div>
           <div class="day-main"><strong id="chat-empty-title"></strong><span id="chat-empty-sub"></span></div>
-          <div id="chat-thinking-cat" class="chat-cat small" aria-hidden="true"></div>
+          <div id="chat-thinking-cat" class="chat-cat small" aria-hidden="true">
+            <!-- What the cat does while the AI thinks: one scene at a time, over the same 40x34 drawing -->
+            <svg class="think-props" viewBox="0 0 40 34">
+              <defs><clipPath id="think-lens"><circle cx="25.5" cy="18" r="6.6" /></clipPath></defs>
+              <g data-scene="detective">
+                <path class="hat" d="M9.5 9.5 Q9 -4.5 20 -4.5 Q31 -4.5 30.5 9.5 Z" />
+                <path class="hat-check" d="M14.5 9 Q14 0 17.5 -4 M25.5 9 Q26 0 22.5 -4 M10 3.5 Q20 0.5 30 3.5" />
+                <path class="hat-brim" d="M6.5 11 Q20 3.5 33.5 11 Q20 8.8 6.5 11 Z" />
+                <path class="hat-bow" d="M20 -4.5 L15.5 -7 L16 -2.6 Z M20 -4.5 L24.5 -7 L24 -2.6 Z" />
+                <g class="lens">
+                  <path class="lens-handle" d="M30.5 23 L36 28.8" />
+                  <g clip-path="url(#think-lens)">
+                    <circle class="tiggo-body" cx="25.5" cy="18" r="6.6" />
+                    <circle class="glass" cx="25.5" cy="18" r="6.6" />
+                    <g class="lens-eyes">
+                      <ellipse class="tiggo-eye" cx="25.5" cy="18" rx="3.8" ry="4.3" />
+                      <ellipse class="tiggo-eye" cx="6.8" cy="18" rx="3.8" ry="4.3" />
+                    </g>
+                  </g>
+                  <circle class="lens-rim" cx="25.5" cy="18" r="6.6" />
+                  <path class="shine" d="M21.6 16.5 Q22.3 14.3 24.3 13.6" />
+                </g>
+              </g>
+              <g data-scene="reader">
+                <g class="glasses">
+                  <circle cx="14" cy="18" r="4.9" /><circle cx="26" cy="18" r="4.9" />
+                  <path d="M18.9 17.5 Q20 16.5 21.1 17.5 M9.1 17 L4 15.5 M30.9 17 L36 15.5" />
+                </g>
+                <path class="book-cover" d="M5 25.5 L20 28 L35 25.5 L35 35 L20 37 L5 35 Z" />
+                <path class="book-page" d="M6.5 24.5 Q14 23.5 20 27 L20 35.5 Q14 32.5 6.5 33.5 Z" />
+                <path class="book-page" d="M33.5 24.5 Q26 23.5 20 27 L20 35.5 Q26 32.5 33.5 33.5 Z" />
+                <path class="book-lines" d="M9 27 Q13.5 26.6 17.5 28.6 M9 30 Q13.5 29.6 17.5 31.6 M31 27 Q26.5 26.6 22.5 28.6 M31 30 Q26.5 29.6 22.5 31.6" />
+                <path class="book-page turning" d="M33.5 24.5 Q26 23.5 20 27 L20 35.5 Q26 32.5 33.5 33.5 Z" />
+              </g>
+              <g data-scene="laptop">
+                <ellipse class="screen-glow" cx="20" cy="22" rx="13" ry="7" />
+                <rect class="paw left" x="4" y="24.5" width="6.5" height="9" rx="3.25" />
+                <rect class="paw right" x="29.5" y="24.5" width="6.5" height="9" rx="3.25" />
+                <path class="laptop" d="M10.5 23.5 H29.5 Q31 23.5 31 25 V35 H9 V25 Q9 23.5 10.5 23.5 Z" />
+                <circle class="laptop-mark" cx="20" cy="29.3" r="1.9" />
+                <rect class="laptop-base" x="5.5" y="34" width="29" height="2.4" rx="1.2" />
+              </g>
+              <g data-scene="idea">
+                <rect class="paw chin" x="22" y="25" width="7" height="10" rx="3.5" />
+                <g class="bulb">
+                  <circle class="bulb-glow" cx="42" cy="1" r="8.5" />
+                  <path class="bulb-glass" d="M39.9 6 Q39.7 4.6 38.4 3.3 A4.8 4.8 0 1 1 45.6 3.3 Q44.3 4.6 44.1 6 Z" />
+                  <path class="bulb-base" d="M40.3 7.6 H43.7 M41 9.6 H43" />
+                </g>
+                <g class="dots"><circle cx="37" cy="3" r="1.5" /><circle cx="41.5" cy="3" r="1.5" /><circle cx="46" cy="3" r="1.5" /></g>
+              </g>
+              <g data-scene="yarn">
+                <path class="yarn-thread" d="M10 34.5 Q18 31.5 25 34.5 T38 34" />
+                <g class="yarn-ball">
+                  <g class="yarn-spin">
+                    <circle cx="39" cy="29" r="6" />
+                    <path d="M34 26 Q39 26.5 43 33.5 M36 23.9 Q42 25.5 44.8 30 M33.2 30 Q37 30.5 39 35" />
+                  </g>
+                </g>
+                <rect class="paw bat" x="26" y="25" width="6.5" height="9.5" rx="3.25" />
+              </g>
+            </svg>
+          </div>
           <button id="btn-chat-setup" class="btn primary sm">Ligar a IA</button>
         </div>
         <form id="chat-form" class="connect-row"><input id="chat-input" class="input" maxlength="8000" autocomplete="off" placeholder="Pergunte alguma coisa" aria-label="Mensagem para a IA" /><button id="btn-chat-send" class="btn primary sm">Enviar</button></form>

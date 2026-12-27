@@ -562,7 +562,68 @@ html, body {
 .chat-cat .tiggo-svg, .island:not(.collapsed) .chat-cat .tiggo-svg { display: block; width: 48px; height: 41px; }
 .chat-cat.small .tiggo-svg, .island:not(.collapsed) .chat-cat.small .tiggo-svg { width: 32px; height: 27px; }
 .chat-empty .chat-cat.small { display: none; }
-.chat-thinking .tiggo-eyes-normal { animation: restLook 3s var(--ease) infinite; }
+/* Thinking scenes: chat-thinking[data-scene] picks which group of .think-props shows and how the eyes move */
+.chat-thinking { gap: 17px; padding: 9px 0 4px 4px; }
+.chat-thinking .chat-cat { position: relative; animation: tiggoBreathe 3s ease-in-out infinite; }
+.island:not(.collapsed) .chat-thinking .chat-cat .tiggo-svg { width: 40px; height: 34px; animation: none; }
+.island .chat-thinking .chat-cat .tiggo-eyes-normal { opacity: 1; animation: restLook 3s var(--ease) infinite; }
+.island .chat-thinking .chat-cat .tiggo-eyes-happy { opacity: 0; }
+.think-props { position: absolute; left: 0; top: 0; width: 40px; height: 34px; overflow: visible; }
+.think-props > g { display: none; }
+.chat-thinking[data-scene="detective"] [data-scene="detective"], .chat-thinking[data-scene="reader"] [data-scene="reader"], .chat-thinking[data-scene="laptop"] [data-scene="laptop"], .chat-thinking[data-scene="idea"] [data-scene="idea"], .chat-thinking[data-scene="yarn"] [data-scene="yarn"] { display: inline; }
+.think-props .paw { fill: var(--paw); stroke: var(--paw-edge); stroke-width: 0.9; }
+.think-props .hat { fill: #b07a45; }
+.think-props .hat-check { fill: none; stroke: #7d5129; stroke-width: 1.1; }
+.think-props .hat-brim { fill: #8a5a2e; stroke: #8a5a2e; stroke-width: 1.6; stroke-linejoin: round; }
+.think-props .hat-bow { fill: #d49a5c; }
+.think-props .glass { fill: rgba(125, 200, 255, 0.28); }
+.think-props .lens-rim { fill: none; stroke: #e9b949; stroke-width: 1.9; }
+.think-props .lens-handle { stroke: #9a5b2c; stroke-width: 3.2; stroke-linecap: round; }
+.think-props .shine { fill: none; stroke: #fff; stroke-width: 1.2; stroke-linecap: round; }
+.think-props .lens { animation: thinkLens 5s ease-in-out infinite; }
+.think-props .lens-eyes { animation: thinkLensEyes 5s ease-in-out infinite; }
+.think-props .glasses { fill: rgba(255, 255, 255, 0.22); stroke: #3b82f6; stroke-width: 1.6; stroke-linecap: round; animation: thinkGlasses 4.5s var(--ease) infinite; }
+.think-props .book-cover { fill: #c2413b; }
+.think-props .book-page { fill: #fff6e0; stroke: #d8c8a2; stroke-width: 0.5; }
+.think-props .book-lines { fill: none; stroke: #b09c72; stroke-width: 0.8; }
+.think-props .turning { transform-origin: 20px 30px; animation: thinkPage 4.5s ease-in-out infinite; }
+.think-props .laptop { fill: #aeb8c6; }
+.think-props .laptop-base { fill: #7f8a9a; }
+.think-props .laptop-mark { fill: #fff; animation: privPulse 1.4s ease-in-out infinite; }
+.think-props .screen-glow { fill: rgba(96, 190, 255, 0.3); animation: privPulse 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.think-props .paw.left { animation: thinkType 0.32s ease-in-out infinite alternate; }
+.think-props .paw.right { animation: thinkType 0.32s ease-in-out -0.32s infinite alternate; }
+.think-props .chin { animation: thinkChin 0.9s ease-in-out infinite alternate; }
+.think-props .bulb-glass { fill: #ffd84a; }
+.think-props .bulb-glow { fill: rgba(255, 216, 74, 0.25); }
+.think-props .bulb-base { stroke: #aeb8c6; stroke-width: 1.4; stroke-linecap: round; }
+.think-props .bulb { transform-box: fill-box; transform-origin: 50% 80%; animation: thinkBulb 4.5s var(--ease) infinite; }
+.think-props .dots { fill: #cfd6e2; opacity: 0; animation: thinkDots 4.5s linear infinite; }
+.think-props .yarn-ball circle { fill: #ec5f9b; }
+.think-props .yarn-ball path { fill: none; stroke: #ffb3d1; stroke-width: 1.1; stroke-linecap: round; }
+.think-props .yarn-thread { fill: none; stroke: #ec5f9b; stroke-width: 1.2; stroke-linecap: round; }
+.think-props .yarn-ball { animation: thinkBall 1.8s ease-in-out infinite; }
+.think-props .yarn-spin { transform-origin: 39px 29px; animation: thinkSpin 1.8s ease-in-out infinite; }
+.think-props .bat { transform-origin: 29px 34px; animation: thinkBat 1.8s ease-in-out infinite; }
+.island .chat-thinking[data-scene="reader"] .chat-cat .tiggo-eyes-normal { animation: thinkRead 1.5s linear infinite; }
+.island .chat-thinking[data-scene="laptop"] .chat-cat .tiggo-eyes-normal { animation: thinkRead 1.1s linear infinite; }
+.island .chat-thinking[data-scene="idea"] .chat-cat .tiggo-eyes-normal { animation: thinkUp 4.5s var(--ease) infinite; }
+.island .chat-thinking[data-scene="yarn"] .chat-cat .tiggo-eyes-normal { animation: thinkWatch 1.8s ease-in-out infinite; }
+/* The lens slides 11 (one eye to the other); what it shows is 1.7x bigger, so it slides 18.7 the other way */
+@keyframes thinkLens { 0%, 36%, 100% { transform: none; } 50%, 86% { transform: translateX(-11px); } }
+@keyframes thinkLensEyes { 0%, 36%, 100% { transform: none; } 50%, 86% { transform: translateX(18.7px); } }
+@keyframes thinkGlasses { 0%, 100% { transform: none; } 70% { transform: translateY(2.2px); } 78% { transform: translateY(-0.6px); } 84% { transform: none; } }
+@keyframes thinkPage { 0%, 62% { transform: none; } 82%, 100% { transform: scaleX(-1); } }
+@keyframes thinkRead { 0% { transform: translate(-1.6px, 1px); } 80% { transform: translate(1.6px, 1px); } 100% { transform: translate(-1.6px, 1px); } }
+@keyframes thinkType { from { transform: translateY(1px); } to { transform: translateY(-3px); } }
+@keyframes thinkChin { from { transform: none; } to { transform: translateY(-2px); } }
+@keyframes thinkUp { 0%, 50% { transform: translate(-1px, -2px); } 60%, 92% { transform: translate(2.4px, -2.2px); } 100% { transform: translate(-1px, -2px); } }
+@keyframes thinkBulb { 0%, 52% { transform: scale(0); opacity: 0; } 60% { transform: scale(1.18); opacity: 1; } 66%, 92% { transform: none; opacity: 1; } 100% { transform: scale(0.6); opacity: 0; } }
+@keyframes thinkDots { 0% { opacity: 0; } 8%, 20% { opacity: 1; } 28% { opacity: 0.3; } 38%, 48% { opacity: 1; } 53%, 100% { opacity: 0; } }
+@keyframes thinkBall { 0%, 12%, 100% { transform: none; } 50% { transform: translateX(5px); } }
+@keyframes thinkSpin { 0%, 12%, 100% { transform: none; } 50% { transform: rotate(150deg); } }
+@keyframes thinkBat { 0%, 100% { transform: rotate(-8deg); } 12% { transform: rotate(30deg); } 35% { transform: rotate(-8deg); } }
+@keyframes thinkWatch { 0%, 12%, 100% { transform: translate(1px, 1.4px); } 50% { transform: translate(3px, 1.4px); } }
 .chat-thinking span { animation: privPulse 1.4s ease-in-out infinite; }
 .chat-empty { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 18px; background: var(--card); }
 .island[data-tab="chat"] .toast { bottom: 76px; } /* not over the field being typed in */
