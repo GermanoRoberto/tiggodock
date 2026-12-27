@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { readKey, publicOf, KEY_FILE } = require('./release-key');
+const { assetName } = require('../src/main/updater');
 
 const pkg = require('../package.json');
 
@@ -13,6 +14,9 @@ function writeSums(dist, { version = pkg.version, trusted = pkg.updateKeys || []
   const wanted = (name) => name.includes(`-${version}`) && /\.(exe|zip|dmg)$/i.test(name);
   const files = fs.readdirSync(dist).filter(wanted).sort();
   if (files.length === 0) throw new Error(`Nenhum instalador ${version} em ${dist}`);
+  // Every version goes out for Windows and Mac together
+  const missing = [['win32', 'x64'], ['darwin', 'x64'], ['darwin', 'arm64']].map(([os, arch]) => assetName(version, os, arch)).filter((n) => !files.includes(n));
+  if (missing.length > 0) throw new Error(`Falta ${missing.join(', ')} em ${dist}. Rode "npm run dist" para gerar Windows e Mac.`);
   if (!fs.existsSync(keyFile)) throw new Error(`Chave de assinatura não encontrada em ${keyFile}`);
   const key = readKey(keyFile);
   // A release signed with a key the app doesn't know would never be installed

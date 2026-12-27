@@ -35,7 +35,7 @@ let activeMicroBanner = null;
 let microBannerTimer = null;
 let activeGreeting = null;
 let greetingTimer = null;
-const TAB_ORDER = ['home', 'media', 'focus', 'day', 'notifs', 'agents', 'tools', 'settings'];
+const TAB_ORDER = ['home', 'chat', 'media', 'focus', 'day', 'notifs', 'agents', 'tools', 'settings'];
 let lastWheelSwitch = 0;
 
 const TIGGO_GREETINGS = [
@@ -444,7 +444,9 @@ tickClock();
 // After resting for a while the clock fades and the cat peeks out for a moment
 const PEEK_EVERY_MS = 24000;
 const PEEK_FOR_MS = 5200;
-function peekCat() {
+const PEEK_IDLE_S = 60; // while the computer is in use, the cat popping up looks like an alert
+async function peekCat() {
+  if (await api.getIdleSeconds() < PEEK_IDLE_S) return;
   if (!island.classList.contains('clock') || island.classList.contains('playing') || !island.classList.contains('collapsed') || island.matches(':hover')) return;
   island.classList.add('cat-peek');
   setTimeout(() => island.classList.remove('cat-peek'), PEEK_FOR_MS);
@@ -497,7 +499,24 @@ function jumpToWaiting() {
     switchTab('agents');
   } else if (unreadNotifs > 0) switchTab('notifs');
 }
+/** Goes to the app a notice came from; when there is none to open, says why. */
+async function openNotice(item) {
+  activeNotifBanner = null;
+  clearTimeout(notifBannerTimer);
+  const res = await api.openNotification(item.id);
+  if (res.ok) unreadNotifs = Math.max(0, unreadNotifs - 1);
+  await endBanner();
+  if (res.ok) return;
+  switchTab('notifs');
+  if (!expanded) await setExpanded(true);
+  showToast(res.error, 5000);
+}
 function toggleFromPill() {
+  // A notice on the notch: the click is for it
+  if (!expanded && activeNotifBanner && pendingPermissions.length === 0) {
+    openNotice(activeNotifBanner);
+    return;
+  }
   if (!expanded) jumpToWaiting();
   setExpanded(!expanded);
 }
@@ -536,16 +555,22 @@ function stepTab(step) {
 }
 document.getElementById('page-prev').addEventListener('click', () => stepTab(-1));
 document.getElementById('page-next').addEventListener('click', () => stepTab(1));
-const QUICK_TABS = { 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-notifs': 'notifs', 'quick-shelf': 'tools', 'btn-settings': 'settings', 'home-clock-card': 'day' };
+const QUICK_TABS = { 'quick-chat': 'chat', 'quick-focus': 'focus', 'quick-agents': 'agents', 'quick-notifs': 'notifs', 'quick-shelf': 'tools', 'btn-settings': 'settings', 'home-clock-card': 'day' };
 Object.entries(QUICK_TABS).forEach(([id, tab]) => document.getElementById(id).addEventListener('click', () => switchTab(tab)));
 pillBar.addEventListener('wheel', handleTabWheel, { passive: false });
+
+/** A message ended. The notch shrinks first, so it is never left out showing nothing. */
+async function endBanner() {
+  if (!activeNotifBanner && !activeMicroBanner) await api.alertOver();
+  refreshPillSummary();
+}
 
 function showMicroBanner(title, sub = '', mood = 'focus', durationMs = 2400, icon = null) {
   activeMicroBanner = { title, sub, mood, icon };
   clearTimeout(microBannerTimer);
   microBannerTimer = setTimeout(() => {
     activeMicroBanner = null;
-    refreshPillSummary();
+    endBanner();
   }, durationMs);
   refreshPillSummary();
 }
@@ -619,12 +644,21 @@ function renderNotifications() {
       `;
       card.querySelector('.notif-title').textContent = n.title || '';
       card.querySelector('.notif-body').textContent = n.body || '';
+      const openTitle = n.remote ? '' : `Abrir ${n.app}`;
+      card.title = openTitle;
+      card.classList.toggle('opens', !n.remote);
       if (appState.notifHideContent === true) {
         card.classList.add('masked');
         card.title = 'Clique para ver';
-        card.addEventListener('click', () => card.classList.remove('masked'));
       }
-      card.querySelector('button').addEventListener('click', async () => {
+      card.addEventListener('click', () => {
+        if (card.classList.contains('masked')) {
+          card.classList.remove('masked');
+          card.title = openTitle;
+        } else if (!n.remote) openNotice(n);
+      });
+      card.querySelector('button').addEventListener('click', async (e) => {
+        e.stopPropagation();
         appState = await api.toggleMuteApp(n.app);
         notifications = notifications.filter((x) => x.app !== n.app);
         renderNotifications();
@@ -1364,7 +1398,8 @@ api.onEvent('lan:peers-updated', (snapshot) => {
 api.onEvent('lan:file-received', (info) => {
   switchTab('files');
   setMood('happy', 2500);
-  showToast(`Arquivo recebido de ${info.from}: ${info.fileName} (em Downloads/TiggoDrop)`, 6000);
+  if (expanded) showToast(`Arquivo recebido de ${info.from}: ${info.fileName} (em Downloads/TiggoDrop)`, 6000);
+  else showMicroBanner(`Arquivo de ${info.from}`, info.fileName, 'happy', 4700);
 });
 
 api.onEvent('lan:remote-clipboard', (msg) => {
@@ -1374,7 +1409,9 @@ api.onEvent('lan:remote-clipboard', (msg) => {
 
 api.onEvent('lan:remote-wave', (msg) => {
   setMood('happy', 2200);
-  showToast(`👋 ${msg.from} (${msg.platform}) mandou um oi!`);
+  // The toast lives in the open island; closed, the notch itself has to say why it showed up
+  if (expanded) showToast(`👋 ${msg.from} (${msg.platform}) mandou um oi!`);
+  else showMicroBanner(`${msg.from} mandou um oi!`, '', 'happy', 4200);
 });
 
 api.onEvent('shortcut:voice', () => {
@@ -1437,7 +1474,7 @@ api.onEvent('notif:new', (item) => {
   clearTimeout(notifBannerTimer);
   notifBannerTimer = setTimeout(() => {
     activeNotifBanner = null;
-    refreshPillSummary();
+    endBanner();
   }, NOTIF_MS[appState.notifDuration] || NOTIF_MS.normal);
   renderNotifications();
 });

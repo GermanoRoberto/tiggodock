@@ -54,10 +54,12 @@ const ISLAND_SIZE = {
   compactRest: { width: 188, height: 36 },
   compactWide: { width: 420, height: 36 },
   sign: { width: 360, height: 152 },
+  signAsk: { width: 360, height: 190 },
   hello: { width: 320, height: 74 },
   expanded: { width: 540, height: 400 }
 };
 const HIT_MARGIN = 4;
+let signAsks = false; // the sign on screen has a field to fill in, so it is taller
 let pillSize = 'normal'; // 'rest' (only the clock) | 'normal' | 'wide'
 let topBusy = false; // a maximized or full-screen window sits under the notch
 let topStateTimer = null;
@@ -67,6 +69,11 @@ let heldAlerts = 0;
 let leftSince = 0;
 let hoverArmed = true; // after closing, the mouse has to leave before it can open again
 let openedByHover = false;
+let staysThin = false; // it shrank: only the person or something to say brings it back, never a window that moved
+let lastWake = 0;
+let wokeForAlert = false; // it left the thin bar only to say something
+let wasOver = false;
+let lastPoint = { x: -1, y: -1 };
 
 let mainWindow = null;
 let tray = null;
@@ -81,6 +88,7 @@ let hardwareTimer = null;
 let hoverTimer = null;
 let hideDelayTimer = null;
 let alertHoldUntil = 0;
+let noticeUntil = 0; // a notification is on the notch until then
 let lastClipboardText = '';
 let lastHardwareStatus = null;
 let hardwarePolling = false;
@@ -127,7 +135,9 @@ function getIslandRect(mode = islandMode) {
   // Use where the window really is: macOS may push it below the menu bar
   const bounds =
     mainWindow && !mainWindow.isDestroyed() ? mainWindow.getBounds() : getWindowBounds();
-  const key = mode === 'compact' ? { rest: 'compactRest', wide: 'compactWide' }[pillSize] || mode : mode;
+  let key = mode;
+  if (mode === 'compact') key = { rest: 'compactRest', wide: 'compactWide' }[pillSize] || mode;
+  if (mode === 'sign' && signAsks) key = 'signAsk';
   const size = ISLAND_SIZE[key] || ISLAND_SIZE.compact;
   return {
     x: bounds.x + (bounds.width - size.width) / 2,
@@ -155,15 +165,14 @@ function cursorOverIsland() {
   );
 }
 
-/** On the desktop the notch shows the clock; over a full window it shrinks to a thin pill, out of the way of tabs. */
+/** Over a full window the notch shrinks to a thin pill, out of the way of tabs, and stays thin until it is called. */
 function shouldShrink() {
-  return topBusy && store.getAll().autoHide !== false;
+  return (topBusy || staysThin) && store.getAll().autoHide !== false;
 }
 
-function setTopBusy(busy) {
-  if (busy === null || busy === topBusy) return;
-  topBusy = busy;
-  if (!busy && islandMode === 'peek') setIslandMode('compact', 'desktop');
+/** Where to go once there is nothing left to show: straight to the thin bar, without an unexplained clock in between. */
+function restMode() {
+  return shouldShrink() && pendingAgentIds.size === 0 && !cursorOverIsland() ? 'peek' : 'compact';
 }
 
 let unreadTopStates = 0;
@@ -177,7 +186,7 @@ function setTopState(state) {
   unreadTopStates = 0;
   topStateKnown = true;
   gameRunning = state === 'game';
-  setTopBusy(state !== 'free');
+  topBusy = state !== 'free';
   updateGaming();
 }
 
@@ -210,8 +219,12 @@ function updateGaming() {
     setIslandMode('expanded', 'auto');
     expandedForAgent = true;
   } else {
-    if (heldAlerts > 0 || pendingAgentIds.size > 0) wakeForAlert(6000, 'game');
-    setIslandMode('compact', 'game');
+    const waiting = heldAlerts > 0 || pendingAgentIds.size > 0;
+    setIslandMode(waiting ? 'compact' : restMode(), 'game');
+    if (waiting) {
+      wakeForAlert(6000, 'game');
+      wokeForAlert = true;
+    }
   }
 }
 
@@ -242,6 +255,10 @@ function setIslandMode(mode, reason = 'manual') {
   const wasExpanded = isExpanded;
   islandMode = next;
   isExpanded = next === 'expanded';
+  wokeForAlert = false;
+  if (next === 'peek') staysThin = true;
+  // Called on a free desktop: the clock can stay
+  else if (!topBusy && ['hover', 'hover-open', 'expand'].includes(reason)) staysThin = false;
   if (!isExpanded) {
     expandedForAgent = false;
     openedByHover = false;
@@ -279,11 +296,20 @@ function setWindowExpanded(expanded, reason = 'expand') {
 }
 
 function wakeForAlert(durationMs = 6800, reason = 'alert') {
-  alertHoldUntil = Math.max(alertHoldUntil, Date.now() + durationMs);
+  lastWake = Date.now();
+  alertHoldUntil = Math.max(alertHoldUntil, lastWake + durationMs);
   clearTimeout(hideDelayTimer);
   if (islandMode === 'peek') {
     setIslandMode('compact', reason);
+    wokeForAlert = true;
   }
+}
+
+/** The message left the notch: back to the thin bar right away, unless it was already out or the mouse is on it. */
+function alertOver() {
+  if (Date.now() - lastWake < 500) return; // the next message is already on its way to the screen
+  alertHoldUntil = 0;
+  if (wokeForAlert && islandMode === 'compact' && restMode() === 'peek') setIslandMode('peek', 'alert-over');
 }
 
 function createTrayIcon() {
@@ -317,6 +343,9 @@ function createWindow() {
     fullscreenable: false,
     // macOS: lets a frameless window sit over the menu bar instead of below it
     enableLargerThanScreen: true,
+    // macOS: the first click on the island counts even when another app is in front
+    // (without it that click only activated Tiggo, so a notice on the notch never opened its app)
+    acceptFirstMouse: true,
     skipTaskbar: true,
     alwaysOnTop: true,
     hasShadow: false,
@@ -504,7 +533,10 @@ function pushNotification(item, isLive = true) {
   if (isLive && mainWindow && !mainWindow.isDestroyed()) {
     const quiet = isQuiet(st) || gaming;
     if (gaming && !isQuiet(st)) heldAlerts += 1;
-    if (!quiet) wakeForAlert(notifMs(st) + 300, 'notif');
+    if (!quiet) {
+      noticeUntil = Date.now() + notifMs(st);
+      wakeForAlert(notifMs(st) + 300, 'notif');
+    }
     mainWindow.webContents.send('notif:new', { ...item, quiet });
   }
   if (isLive && !item.remote && st.mirrorNotificationsLan && lanBridge) {
@@ -587,6 +619,11 @@ function registerIpc() {
     wakeForAlert(8000, 'reminder');
     return { ok: true };
   });
+  ipcMain.handle('island:alert-over', () => {
+    alertOver();
+    return { ok: true };
+  });
+  ipcMain.handle('system:idle-seconds', () => powerMonitor.getSystemIdleTime());
   ipcMain.handle('island:set-pill-size', (_e, size) => {
     pillSize = ['rest', 'normal', 'wide'].includes(size) ? size : 'normal';
     return { ok: true };
@@ -619,6 +656,16 @@ function registerIpc() {
   ipcMain.handle('notif:list', () => recentNotifications);
   ipcMain.handle('notif:clear', () => {
     recentNotifications = [];
+    return { ok: true };
+  });
+  // The window only names the notice: what gets opened comes from the list kept here
+  ipcMain.handle('notif:open', async (_e, id) => {
+    const item = recentNotifications.find((n) => n.id === id);
+    if (!item) return { ok: false, error: 'Esse aviso não está mais na lista.' };
+    if (item.remote) return { ok: false, error: `Esse aviso é do outro computador${item.fromDevice ? ` (${item.fromDevice})` : ''}.` };
+    const ok = await systemControl.openNoticeApp(item).catch(() => false);
+    if (!ok) return { ok: false, error: `Não achei o ${item.app} neste computador.` };
+    if (isExpanded && !isPinned) setIslandMode('compact', 'notice-open');
     return { ok: true };
   });
   ipcMain.handle('notif:simulate', () => {
@@ -900,11 +947,8 @@ async function runCommand(text) {
       return { type: 'done', message: `Abrindo ${hit.name}`, close: true };
     }
     case 'unknown': {
-      if (!ai.status().ready) return { type: 'error', message: 'Não conheço esse comando. Digite "ajuda", ou ligue a IA em Ajustes para perguntar qualquer coisa.' };
-      const { label } = ai.status();
-      sendToIsland('ai:thinking', { label });
-      const res = await ai.ask(cmd.text);
-      return res.ok ? { type: 'answer', text: res.text, label: res.label } : { type: 'ai-error', message: res.error, label };
+      if (!ai.status().ready) return { type: 'error', message: 'Não conheço esse comando. Digite "ajuda", ou ligue a IA em Ajustes para perguntar qualquer coisa (Groq e Gemini têm plano grátis).' };
+      return { type: 'chat', text: cmd.text }; // the chat page asks it
     }
     default:
       return cmd; // calc, help, empty, error, focus, water, stopwatch, weather, agenda
@@ -913,20 +957,26 @@ async function runCommand(text) {
 
 const HELLO_MS = 4600;
 let helloDone = false;
-/** The cat says hello once per start: not after an update, not over a game, never opening the panel. */
+/** The cat says hello once per start: not after an update, not over a game, never opening the panel.
+ *  Until it knows the person's name (or they skip it), it asks that instead, also after an update. */
 async function sayHello() {
   if (helloDone) return;
   helloDone = true;
-  const { sayHello: enabled, lastVersion } = store.getAll();
+  const { sayHello: enabled, lastVersion, askName, helloName } = store.getAll();
+  const ask = askName !== 'done' && !String(helloName || '').trim();
   const updated = Boolean(lastVersion) && lastVersion !== app.getVersion();
   store.update({ lastVersion: app.getVersion() });
-  if (updated || enabled === false) return;
+  if (!ask && (updated || enabled === false)) return;
   // Until the first look at the window in front, there is no telling whether it is a game
   for (let i = 0; i < 40 && !topStateKnown; i++) await new Promise((r) => setTimeout(r, 200));
   if (!topStateKnown || gameRunning || !['compact', 'peek'].includes(islandMode) || pendingAgentIds.size > 0) return;
+  if (ask) {
+    sendToIsland('name:ask', { first: askName === 'first' });
+    return;
+  }
   setIslandMode('hello', 'hello');
   setTimeout(() => {
-    if (islandMode === 'hello') setIslandMode('compact', 'hello');
+    if (islandMode === 'hello') setIslandMode(restMode(), 'hello');
   }, HELLO_MS);
 }
 
@@ -936,9 +986,10 @@ function registerDailyIpc() {
   ipcMain.handle('command:preview', (_e, text) => calc(String(text || '')));
   ipcMain.handle('command:dictate', () => systemControl.openSystemDictation());
 
-  ipcMain.handle('island:sign', (_e, show) => {
+  ipcMain.handle('island:sign', (_e, show, asks) => {
+    if (show) signAsks = Boolean(asks);
     if (show && islandMode !== 'expanded') setIslandMode('sign', 'sign');
-    else if (!show && islandMode === 'sign') setIslandMode('compact', 'sign');
+    else if (!show && islandMode === 'sign') setIslandMode(restMode(), 'sign');
     return { shown: islandMode === 'sign' };
   });
 
@@ -1015,7 +1066,9 @@ function registerDailyIpc() {
   });
   ipcMain.handle('ai:models', () => ai.models());
   ipcMain.handle('ai:set-model', (_e, model) => ai.setModel(model));
+  ipcMain.handle('ai:ask', (_e, text) => ai.ask(String(text || '')));
   ipcMain.handle('ai:reset', () => ai.reset());
+  ipcMain.handle('ai:key-page', () => shell.openExternal(ai.keyPage()));
 }
 
 function wireLanEvents() {
@@ -1029,7 +1082,7 @@ function wireLanEvents() {
     pendingAgentIds.add(reqObj.id);
     if (store.getAll().autoExpandOnAgent) {
       if (islandMode !== 'expanded') expandedForAgent = true;
-      setWindowExpanded(true, gameRunning ? 'auto' : 'expand');
+      setWindowExpanded(true, gameRunning ? 'auto' : 'agent');
     } else {
       // Always leave the peek bar so the request is visible
       wakeForAlert(8000, 'agent');
@@ -1041,14 +1094,14 @@ function wireLanEvents() {
     pendingAgentIds.delete(data.id);
     send('agent:permission-resolved', data);
     // Answered: shrink back to the pill instead of staying on the agents screen
-    if (expandedForAgent && pendingAgentIds.size === 0) setWindowExpanded(false);
+    if (expandedForAgent && pendingAgentIds.size === 0) setIslandMode(restMode(), 'collapse');
   });
   lanBridge.on('peers-updated', (snapshot) => send('lan:peers-updated', snapshot));
   lanBridge.on('file-received', (info) => {
     if (gaming) heldAlerts += 1;
     // Opening the file screen would take the keyboard from the game
     if (gameRunning) wakeForAlert(5000, 'file');
-    else setWindowExpanded(true);
+    else setWindowExpanded(true, 'file');
     send('lan:file-received', info);
   });
   lanBridge.on('remote-clipboard', (msg) => {
@@ -1164,6 +1217,7 @@ function startUpdater() {
 
 const REST_WAKE_MS = 240; // hidden -> clock
 const REST_OPEN_MS = 420; // clock -> open
+const NOTICE_OPEN_MS = 1300; // over a notice there is time to click it before the notch opens
 const HOVER_CLOSE_MS = 900;
 const REST_TOLERANCE = 4; // px a hand moves while "still"
 let restPoint = { x: -1, y: -1 };
@@ -1179,10 +1233,15 @@ function restingFor(pt) {
 }
 
 /** Opens the notch when the mouse stops on it and closes it after the mouse leaves. A click inside keeps it open. */
-function followHover(over, rested, st) {
+function followHover(over, rested, st, pt) {
+  const moved = pt.x !== lastPoint.x || pt.y !== lastPoint.y;
   if (!over && islandMode !== 'expanded') hoverArmed = true;
+  // The notch grew under a mouse that was already parked there: nobody asked to open it
+  else if (over && !wasOver && !moved) hoverArmed = false;
+  wasOver = over;
+  lastPoint = pt;
   if (islandMode === 'compact') {
-    if (over && hoverArmed && rested >= REST_OPEN_MS && (st.openMode || 'hover') === 'hover') setIslandMode('expanded', 'hover-open');
+    if (over && hoverArmed && rested >= (Date.now() < noticeUntil ? NOTICE_OPEN_MS : REST_OPEN_MS) && (st.openMode || 'hover') === 'hover') setIslandMode('expanded', 'hover-open');
     return;
   }
   if (islandMode !== 'expanded' || !openedByHover || isPinned || over || pendingAgentIds.size > 0) {
@@ -1205,7 +1264,7 @@ function startHoverSensor() {
     const st = store.getAll();
     const pt = screen.getCursorScreenPoint();
     const rested = restingFor(pt);
-    followHover(overIsland, rested, st);
+    followHover(overIsland, rested, st, pt);
     if (!shouldShrink()) return;
     if (islandMode === 'expanded') return;
 
