@@ -143,15 +143,16 @@ function testShelf(dir) {
 /** The person sees why it failed, in the words Germano chose. */
 async function testAiErrors(ai, store) {
   const real = global.setTimeout;
-  global.setTimeout = (fn, ms, ...a) => real(fn, ms === 1500 ? 0 : ms, ...a);
+  global.setTimeout = (fn, ms, ...a) => real(fn, ms === 6000 ? 20 : ms, ...a);
   let used = [];
+  let dropped = 0;
   const answers = (list) => {
     used = [];
-    global.fetch = async (url) => {
-      if (url.includes('/models?')) return { ok: true, status: 200, json: async () => ({ models: ['gemini-3-flash', 'gemini-9-flash', 'gemini-9-pro'].map((n) => ({ name: `models/${n}`, supportedGenerationMethods: ['generateContent'] })) }) };
+    global.fetch = async (url, opts) => {
       used.push((url.match(/models\/([^:]+):/) || [])[1]);
       const next = list.length > 1 ? list.shift() : list[0];
       if (next instanceof Error) throw next;
+      if (next === 'stuck') return new Promise((_, no) => opts.signal.addEventListener('abort', () => { dropped += 1; no(opts.signal.reason); }));
       const [status, body] = next;
       return { ok: status < 400, status, json: async () => body };
     };
@@ -163,11 +164,14 @@ async function testAiErrors(ai, store) {
   assert.strictEqual((await ask([[429, { error: { message: 'Quota exceeded' } }]])).error, 'Você chegou ao limite do Google. Tente mais tarde ou use outro serviço.');
   assert.strictEqual((await ask([[400, { error: { message: 'API key not valid.' } }]])).error, 'A chave não foi aceita. Confira nos Ajustes.');
   assert.strictEqual((await ask([new TypeError('fetch failed')])).error, 'Sem internet.');
-  assert.strictEqual((await ask([[503, {}], ok])).text, 'Olá', 'tries again');
-  assert.strictEqual((await ask([[503, {}], [500, {}], ok])).text, 'Olá');
-  assert.deepStrictEqual(used, ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-9-flash'], 'then another Flash');
+  assert.strictEqual(used.length, 1, 'only overload and slowness ask the light model');
+  assert.strictEqual((await ask([[503, {}], ok])).text, 'Olá');
+  assert.deepStrictEqual(used, ['gemini-flash-latest', 'gemini-flash-lite-latest'], 'overloaded: the light model answers');
+  assert.strictEqual((await ask(['stuck', ok])).text, 'Olá', 'too slow: the light model answers');
+  assert.deepStrictEqual(used, ['gemini-flash-latest', 'gemini-flash-lite-latest']);
+  assert.strictEqual(dropped, 1, 'the slow request is dropped');
   assert.strictEqual((await ask([[503, {}]])).error, 'O Google está sobrecarregado agora. Tente de novo em instantes.');
-  assert.strictEqual(used.length, 3);
+  assert.strictEqual(used.length, 2);
   store.update({ aiProvider: 'openai' });
   assert.strictEqual((await ask([[503, {}]])).error, 'A OpenAI está sobrecarregada agora. Tente de novo em instantes.');
   assert.match((await ask([[429, { error: { code: 'insufficient_quota' } }]])).error, /crédito da sua chave da OpenAI acabou/);

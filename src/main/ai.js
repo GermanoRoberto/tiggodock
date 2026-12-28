@@ -8,7 +8,9 @@ const SYSTEM =
   'até uns 5 períodos, salvo se pedirem mais. Use texto simples, sem Markdown.';
 const TIMEOUT_MS = 90000;
 
-const RETRY_MS = 1500;
+// Gemini: when the chosen model takes longer than this, the light one is asked too
+const SLOW_MS = 6000;
+const GEMINI_LIGHT = 'gemini-flash-lite-latest';
 
 class AiError extends Error {
   constructor(message, status = 0) {
@@ -56,7 +58,7 @@ function explain(host, status, body, retryAfter) {
 async function request(url, options) {
   let res;
   try {
-    res = await fetch(url, { ...options, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    res = await fetch(url, { ...options, signal: AbortSignal.any([AbortSignal.timeout(TIMEOUT_MS), ...(options.signal ? [options.signal] : [])]) });
   } catch (err) {
     throw new AiError(err.name === 'TimeoutError' ? 'A IA demorou demais. Tente de novo.' : 'Sem internet.');
   }
@@ -145,29 +147,29 @@ const PROVIDERS = {
         .map((m) => m.name.replace(/^models\//, ''));
     },
     pick: (ids) => ids.find((id) => id === 'gemini-flash-latest') || ids.filter((id) => /^gemini-[\d.]+-flash$/.test(id)).sort().pop() || ids[0],
-    /** When Google is overloaded: once more, then another Flash model. */
+    /** When Google is overloaded or slow, the light model is asked too: the first answer wins. */
     async ask(key, model, turns) {
-      const overloaded = (err) => err.status >= 500;
+      const stop = new AbortController();
+      const first = this.askModel(key, model, turns, stop.signal);
+      let timer;
+      const slow = new Promise((resolve) => { timer = setTimeout(() => resolve({ slow: true }), SLOW_MS); });
+      const early = await Promise.race([first.then((text) => ({ text }), (err) => ({ err })), slow]);
+      clearTimeout(timer);
+      if (early.err && early.err.status < 500) throw early.err;
+      if (!early.slow && !early.err) return early.text;
+      const other = model === GEMINI_LIGHT ? 'gemini-flash-latest' : GEMINI_LIGHT;
       try {
-        return await this.askModel(key, model, turns);
+        return await Promise.any([first, this.askModel(key, other, turns, stop.signal)]);
       } catch (err) {
-        if (!overloaded(err)) throw err;
-        await new Promise((r) => setTimeout(r, RETRY_MS));
-        try {
-          return await this.askModel(key, model, turns);
-        } catch (again) {
-          if (!overloaded(again)) throw again;
-          const ids = await this.models(key).catch(() => []);
-          const other = ids.filter((id) => id !== model && /^gemini-[\d.]+-flash(-lite)?$/.test(id))
-            .sort((a, b) => parseFloat(b.slice(7)) - parseFloat(a.slice(7)) || a.length - b.length)[0];
-          if (!other) throw again;
-          return this.askModel(key, other, turns).catch(() => { throw again; });
-        }
+        throw err.errors[0]; // both failed: say what happened to the chosen one
+      } finally {
+        stop.abort(); // drops the one still on its way
       }
     },
-    async askModel(key, model, turns) {
+    async askModel(key, model, turns, signal) {
       const r = await request(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
+        signal,
         headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: SYSTEM }] },
